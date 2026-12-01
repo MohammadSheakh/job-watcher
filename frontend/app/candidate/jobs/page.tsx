@@ -78,7 +78,7 @@ export default function CandidateJobsPage() {
     technology: '',
     domain: '',
     sector: '',
-    categoryScope: 'all' as 'all' | 'job' | 'company',
+    categoryScope: 'job' as 'all' | 'job' | 'company',
     workMode: '',
     status: 'OPEN',
     matchedOnly: false,
@@ -503,7 +503,7 @@ export default function CandidateJobsPage() {
       technology: '',
       domain: '',
       sector: '',
-      categoryScope: 'all',
+      categoryScope: 'job',
       workMode: '',
       status: 'OPEN',
       matchedOnly: false,
@@ -531,7 +531,7 @@ export default function CandidateJobsPage() {
     filters.technology ||
     filters.domain ||
     filters.sector ||
-    filters.categoryScope !== 'all' ||
+    filters.categoryScope !== 'job' ||
     filters.workMode ||
     filters.matchedOnly ||
     filters.sortBy !== 'match' ||
@@ -543,7 +543,7 @@ export default function CandidateJobsPage() {
     Boolean(filters.technology),
     Boolean(filters.domain),
     Boolean(filters.sector),
-    filters.categoryScope !== 'all',
+    filters.categoryScope !== 'job',
     Boolean(filters.workMode),
     filters.matchedOnly,
     filters.sortBy !== 'match',
@@ -1008,12 +1008,12 @@ export default function CandidateJobsPage() {
                     </button>
                   </span>
                 )}
-                {filters.categoryScope !== 'all' && (
+                {filters.categoryScope !== 'job' && (
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-neutral-100 text-neutral-800 text-xs font-medium border border-neutral-200">
                     Scope: {CATEGORY_SCOPE_LABELS[filters.categoryScope]}
                     <button
                       type="button"
-                      onClick={() => setFilters((p) => ({ ...p, categoryScope: 'all' }))}
+                      onClick={() => setFilters((p) => ({ ...p, categoryScope: 'job' }))}
                       className="hover:text-black ml-0.5 cursor-pointer"
                     >
                       ✕
