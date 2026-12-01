@@ -124,11 +124,15 @@ export default function CandidatePipelinePage() {
 
         {/* Notice banner */}
         <div className="rounded-xl border border-neutral-100 bg-neutral-50/80 px-4 py-3 text-xs text-neutral-600">
-          For APPLIED companies, Latest apply date records your most recent application. Re-apply count is the number of applications after the first one.
+          For APPLIED companies, Latest apply date records your most recent application. Re-apply
+          count is the number of applications after the first one.
         </div>
 
         {error && (
-          <div className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl" role="alert">
+          <div
+            className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl"
+            role="alert"
+          >
             {error}
           </div>
         )}
@@ -152,7 +156,9 @@ export default function CandidatePipelinePage() {
                   return (
                     <tr key={item.companyId} className="align-top">
                       <td className="w-56 pr-4">
-                        <h3 className="font-bold text-neutral-900 block text-sm">{item.companyName}</h3>
+                        <h3 className="font-bold text-neutral-900 block text-sm">
+                          {item.companyName}
+                        </h3>
                         {item.categories.length > 0 && (
                           <div className="flex flex-wrap gap-1 mt-1.5">
                             {item.categories.map((c) => (

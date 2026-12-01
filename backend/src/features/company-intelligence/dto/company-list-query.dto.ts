@@ -24,6 +24,10 @@ export class CompanyListQueryDto {
   action?: (typeof actions)[number];
 
   @IsOptional()
+  @IsIn(['APPROVED', 'PENDING', 'REJECTED'])
+  approvalStatus?: 'APPROVED' | 'PENDING' | 'REJECTED';
+
+  @IsOptional()
   @IsString()
   @MaxLength(120)
   category?: string;
@@ -36,6 +40,15 @@ export class CompanyListQueryDto {
   })
   @IsBoolean()
   needsManualReview?: boolean;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === 'true' || value === true) return true;
+    if (value === 'false' || value === false) return false;
+    return undefined;
+  })
+  @IsBoolean()
+  crawlFailed?: boolean;
 
   @Type(() => Number)
   @IsInt()

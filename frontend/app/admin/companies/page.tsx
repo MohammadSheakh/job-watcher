@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAdminApi } from '../../../lib/admin-api';
 import {
   companyActions,
@@ -9,6 +9,12 @@ import {
   type Company,
   type CompanyPage,
 } from '../../../lib/company-intelligence';
+import { PaginationBar, FloatingPaginationToggle } from '../../../lib/pagination-bar';
+import {
+  CategoriesFiltersModal,
+  FloatingCategoriesFiltersButton,
+  useScrollPastRef,
+} from '../../../lib/floating-filter-modal';
 
 export default function AdminCompaniesPage() {
   const api = useAdminApi();
@@ -17,13 +23,86 @@ export default function AdminCompaniesPage() {
     category: '',
     action: '',
     needsManualReview: '',
-    page: 1,
+    approvalStatus: '',
+    crawlFailed: '',
   });
-  const [result, setResult] = useState<CompanyPage | null>(null);
+  const [searchInput, setSearchInput] = useState('');
+  const [categoryInput, setCategoryInput] = useState('');
+  const [actionInput, setActionInput] = useState('');
+  const [approvalInput, setApprovalInput] = useState('');
+  const [filterPopupOpen, setFilterPopupOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [error, setError] = useState('');
+  const [rows, setRows] = useState<Company[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [navigatingPage, setNavigatingPage] = useState<number | null>(null);
+  const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+
+  // Approval & crawl-failed queue state
+  const [pendingApprovalCount, setPendingApprovalCount] = useState<number | null>(null);
+  const [crawlFailedCount, setCrawlFailedCount] = useState<number | null>(null);
+  const [approvingId, setApprovingId] = useState<string | null>(null);
+
+  // Toggle state to keep bottom pagination bar visible at all times vs normal scroll
+  const [pinPagination, setPinPagination] = useState(false);
+  const [isBarInView, setIsBarInView] = useState(false);
+
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const barRef = useRef<HTMLElement | null>(null);
+  const filtersSectionRef = useRef<HTMLDivElement | null>(null);
+  const showFloatingFilterBtn = useScrollPastRef(filtersSectionRef);
+  const requestId = useRef(0);
+  const pageSize = 25;
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const hasMore = page < totalPages && rows.length < total;
+
+  // Restore pagination pin preference from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('admin_pin_pagination');
+      if (saved !== null) {
+        setPinPagination(saved === 'true');
+      }
+    } catch {
+      // Storage access restrictions
+    }
+  }, []);
+
+  const togglePinPagination = () => {
+    setPinPagination((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('admin_pin_pagination', String(next));
+      } catch {
+        // Storage access restrictions
+      }
+      return next;
+    });
+  };
+
+  // Track if pagination bar is in view when in normal mode
+  useEffect(() => {
+    if (pinPagination) {
+      setIsBarInView(true);
+      return;
+    }
+    const bar = barRef.current;
+    if (!bar) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsBarInView(entry?.isIntersecting ?? false);
+      },
+      { threshold: 0.1 },
+    );
+
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [pinPagination, rows.length]);
 
   // Delete company state
   const [companyToDelete, setCompanyToDelete] = useState<Company | null>(null);
@@ -53,35 +132,185 @@ export default function AdminCompaniesPage() {
     }>;
   } | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError('');
-    const query = new URLSearchParams({ ...filters, page: String(filters.page), pageSize: '25' });
-    for (const key of ['search', 'category', 'action', 'needsManualReview']) {
-      if (!query.get(key)) query.delete(key);
-    }
-    Promise.all([
-      api<CompanyPage>(`/admin/companies?${query}`, { signal: controller.signal }),
-      api<Category[]>('/admin/categories', { signal: controller.signal }),
-      api<{ pendingCount: number }>('/admin/companies/enrich-linkedin/status', {
-        signal: controller.signal,
-      }).catch(() => ({ pendingCount: 0 })),
-    ])
-      .then(([page, catalog, status]) => {
-        setResult(page);
+  // Load initial page & catalog
+  const loadInitial = useCallback(
+    async (signal?: AbortSignal) => {
+      const id = ++requestId.current;
+      setLoading(true);
+      setError('');
+
+      const query = new URLSearchParams({ ...filters, page: '1', pageSize: String(pageSize) });
+      for (const key of [
+        'search',
+        'category',
+        'action',
+        'needsManualReview',
+        'approvalStatus',
+        'crawlFailed',
+      ]) {
+        if (!query.get(key)) query.delete(key);
+      }
+
+      try {
+        const [pageData, catalog, status, approvalCount, failedCount] = await Promise.all([
+          api<CompanyPage>(`/admin/companies?${query}`, { signal }),
+          api<Category[]>('/admin/categories', { signal }),
+          api<{ pendingCount: number }>('/admin/companies/enrich-linkedin/status', {
+            signal,
+          }).catch(() => ({ pendingCount: 0 })),
+          api<{ count: number }>('/admin/companies/pending-approval/count', {
+            signal,
+          }).catch(() => ({ count: 0 })),
+          api<{ count: number }>('/admin/companies/crawl-failed/count', {
+            signal,
+          }).catch(() => ({ count: 0 })),
+        ]);
+
+        if (signal?.aborted || id !== requestId.current) return;
+
+        setRows(pageData.rows);
+        setTotal(pageData.total);
+        setPage(1);
         setCategories(catalog);
         setLinkedInPendingCount(status.pendingCount);
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : 'Companies could not be loaded.');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        setPendingApprovalCount(approvalCount.count);
+        setCrawlFailedCount(failedCount.count);
+      } catch (reason) {
+        if (signal?.aborted || id !== requestId.current) return;
+        setError(reason instanceof Error ? reason.message : 'Companies could not be loaded.');
+      } finally {
+        if (!signal?.aborted && id === requestId.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [api, filters],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadInitial(controller.signal);
+    return () => {
+      controller.abort();
+      requestId.current += 1;
+    };
+  }, [loadInitial, retry]);
+
+  // Load more for infinite scroll
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    const id = requestId.current;
+    setLoadingMore(true);
+
+    const query = new URLSearchParams({
+      ...filters,
+      page: String(nextPage),
+      pageSize: String(pageSize),
+    });
+    for (const key of [
+      'search',
+      'category',
+      'action',
+      'needsManualReview',
+      'approvalStatus',
+      'crawlFailed',
+    ]) {
+      if (!query.get(key)) query.delete(key);
+    }
+
+    try {
+      const data = await api<CompanyPage>(`/admin/companies?${query}`);
+      if (id !== requestId.current) return;
+
+      setRows((prev) => {
+        const existingIds = new Set(prev.map((r) => r.id));
+        const novel = data.rows.filter((r) => !existingIds.has(r.id));
+        return [...prev, ...novel];
       });
-    return () => controller.abort();
-  }, [api, filters, retry]);
+      setTotal(data.total);
+      setPage(nextPage);
+    } catch (err) {
+      if (id !== requestId.current) return;
+      setError(err instanceof Error ? err.message : 'Failed to load more companies.');
+    } finally {
+      if (id === requestId.current) {
+        setLoadingMore(false);
+      }
+    }
+  }, [api, filters, hasMore, loading, loadingMore, page]);
+
+  // Direct page jump
+  const goToPage = useCallback(
+    async (targetPage: number) => {
+      if (
+        targetPage < 1 ||
+        targetPage > totalPages ||
+        targetPage === page ||
+        loading ||
+        loadingMore ||
+        navigatingPage !== null
+      ) {
+        return;
+      }
+
+      const id = ++requestId.current;
+      setNavigatingPage(targetPage);
+      setError('');
+
+      const query = new URLSearchParams({
+        ...filters,
+        page: String(targetPage),
+        pageSize: String(pageSize),
+      });
+      for (const key of [
+        'search',
+        'category',
+        'action',
+        'needsManualReview',
+        'approvalStatus',
+        'crawlFailed',
+      ]) {
+        if (!query.get(key)) query.delete(key);
+      }
+
+      try {
+        const data = await api<CompanyPage>(`/admin/companies?${query}`);
+        if (id !== requestId.current) return;
+
+        setRows(data.rows);
+        setTotal(data.total);
+        setPage(targetPage);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        if (id !== requestId.current) return;
+        setError(err instanceof Error ? err.message : `Failed to load page ${targetPage}.`);
+      } finally {
+        if (id === requestId.current) {
+          setNavigatingPage(null);
+        }
+      }
+    },
+    [api, filters, loading, loadingMore, navigatingPage, page, totalPages],
+  );
+
+  // Sentinel IntersectionObserver
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasMore && !loading && !loadingMore) {
+          void loadMore();
+        }
+      },
+      { rootMargin: '300px' },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadingMore, loadMore]);
 
   async function runBatchEnrichment() {
     setBatchRunning(true);
@@ -119,14 +348,187 @@ export default function AdminCompaniesPage() {
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    setFilters((prev) => ({
+      ...prev,
+      search: searchInput.trim(),
+      category: categoryInput,
+      action: actionInput,
+      approvalStatus: approvalInput,
+    }));
+  }
+
+  function handleResetFilters() {
+    setSearchInput('');
+    setCategoryInput('');
+    setActionInput('');
+    setApprovalInput('');
     setFilters({
-      search: String(form.get('search') ?? '').trim(),
-      category: String(form.get('category') ?? ''),
-      action: String(form.get('action') ?? ''),
-      needsManualReview: String(form.get('needsManualReview') ?? ''),
-      page: 1,
+      search: '',
+      category: '',
+      action: '',
+      needsManualReview: '',
+      approvalStatus: '',
+      crawlFailed: '',
     });
+  }
+
+  const hasActiveFilters = Boolean(
+    filters.search ||
+    filters.category ||
+    filters.action ||
+    filters.needsManualReview ||
+    filters.approvalStatus ||
+    filters.crawlFailed,
+  );
+
+  const activeFiltersCount = [
+    Boolean(filters.search),
+    Boolean(filters.category),
+    Boolean(filters.action),
+    Boolean(filters.needsManualReview),
+    Boolean(filters.approvalStatus),
+    Boolean(filters.crawlFailed),
+  ].filter(Boolean).length;
+
+  function renderFilterForm(idPrefix = '', inModal = false) {
+    const fieldGridClass = inModal
+      ? 'grid grid-cols-1 sm:grid-cols-2 gap-4'
+      : 'flex flex-wrap items-end gap-3';
+
+    return (
+      <form
+        onSubmit={(e) => {
+          search(e);
+          if (inModal) setFilterPopupOpen(false);
+        }}
+        className={fieldGridClass}
+      >
+        <div className={inModal ? 'w-full' : 'w-full sm:w-64'}>
+          <label
+            htmlFor={`${idPrefix}search-companies-input`}
+            className="text-xs font-semibold text-neutral-500 mb-1"
+          >
+            Search companies
+          </label>
+          <input
+            id={`${idPrefix}search-companies-input`}
+            name="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="input-clean"
+            placeholder="Company, domain, location"
+            maxLength={200}
+          />
+        </div>
+        <div className={inModal ? 'w-full' : 'w-full sm:w-48'}>
+          <label
+            htmlFor={`${idPrefix}category-select`}
+            className="text-xs font-semibold text-neutral-500 mb-1"
+          >
+            Category
+          </label>
+          <select
+            id={`${idPrefix}category-select`}
+            name="category"
+            value={categoryInput}
+            onChange={(e) => setCategoryInput(e.target.value)}
+            aria-label="Category"
+            className="select-clean"
+          >
+            <option value="">All categories</option>
+            {categories.map((category) => (
+              <option key={`${idPrefix}${category.id}`} value={category.name}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={inModal ? 'w-full' : 'w-full sm:w-48'}>
+          <label
+            htmlFor={`${idPrefix}action-select`}
+            className="text-xs font-semibold text-neutral-500 mb-1"
+          >
+            Action
+          </label>
+          <select
+            id={`${idPrefix}action-select`}
+            name="action"
+            value={actionInput}
+            onChange={(e) => setActionInput(e.target.value)}
+            aria-label="Research action"
+            className="select-clean"
+          >
+            <option value="">All</option>
+            {companyActions.map(([value, label]) => (
+              <option key={`${idPrefix}${value}`} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={inModal ? 'w-full' : 'w-full sm:w-44'}>
+          <label
+            htmlFor={`${idPrefix}approval-status-select`}
+            className="text-xs font-semibold text-neutral-500 mb-1"
+          >
+            Approval
+          </label>
+          <select
+            id={`${idPrefix}approval-status-select`}
+            name="approvalStatus"
+            value={approvalInput}
+            onChange={(e) => setApprovalInput(e.target.value)}
+            aria-label="Approval status"
+            className="select-clean"
+          >
+            <option value="">All statuses</option>
+            <option value="APPROVED">Approved</option>
+            <option value="PENDING">Pending approval</option>
+            <option value="REJECTED">Rejected</option>
+          </select>
+        </div>
+        {!inModal && (
+          <button type="submit" className="btn-pill-primary" disabled={loading}>
+            Search
+          </button>
+        )}
+      </form>
+    );
+  }
+
+  async function quickApproveCompany(company: Company) {
+    if (approvingId) return;
+    setApprovingId(company.id);
+    setError('');
+    try {
+      await api(`/admin/companies/${encodeURIComponent(company.id)}/approve`, {
+        method: 'POST',
+      });
+      // Optimistically update row
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === company.id
+            ? {
+                ...r,
+                approvalStatus: 'APPROVED',
+                active: true,
+                needsManualReview: false,
+                recommendedAction: r.careerUrl
+                  ? 'MONITOR_READY'
+                  : r.websiteUrl
+                    ? 'FIND_CAREER_PAGE'
+                    : 'NO_HIRING_PAGE_FOUND',
+              }
+            : r,
+        ),
+      );
+      setPendingApprovalCount((prev) => (prev !== null ? Math.max(0, prev - 1) : 0));
+      setSuccessMessage(`"${company.name}" approved and is now active and publicly listed.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to approve "${company.name}".`);
+    } finally {
+      setApprovingId(null);
+    }
   }
 
   async function confirmDeleteCompany() {
@@ -144,15 +546,8 @@ export default function AdminCompaniesPage() {
       setCompanyToDelete(null);
 
       // Optimistically remove row from current page
-      setResult((prev) =>
-        prev
-          ? {
-              ...prev,
-              total: Math.max(0, prev.total - 1),
-              rows: prev.rows.filter((r) => r.id !== deletedId),
-            }
-          : prev,
-      );
+      setRows((prev) => prev.filter((r) => r.id !== deletedId));
+      setTotal((prev) => Math.max(0, prev - 1));
 
       setSuccessMessage(`Company "${deletedName}" was successfully deleted.`);
 
@@ -193,18 +588,20 @@ export default function AdminCompaniesPage() {
   }, [companyToDelete, isDeleting, batchModalOpen, batchRunning]);
 
   return (
-    <div className="max-w-6xl">
+    <div className={`max-w-6xl ${pinPagination ? 'pb-28 sm:pb-24' : 'pb-12'}`}>
       {/* Top Header matching Figma image 2 */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
         <div>
           <h1 className="text-3xl font-bold tracking-tight text-neutral-900">Companies</h1>
-          <p className="text-sm text-neutral-500 mt-1">Research data, categories and crawler targets</p>
+          <p className="text-sm text-neutral-500 mt-1">
+            Research data, categories and crawler targets
+          </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => setBatchModalOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition shadow-sm"
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-700 border border-sky-200 hover:bg-sky-100 transition shadow-sm cursor-pointer"
           >
             <span>⚡ Enrich from LinkedIn</span>
             {linkedInPendingCount !== null && (
@@ -215,18 +612,72 @@ export default function AdminCompaniesPage() {
           </button>
           <button
             type="button"
+            onClick={() => {
+              const nextApproval = filters.approvalStatus === 'PENDING' ? '' : 'PENDING';
+              setApprovalInput(nextApproval);
+              setFilters((f) => ({
+                ...f,
+                approvalStatus: nextApproval,
+              }));
+            }}
+            className={`cursor-pointer inline-flex items-center gap-1.5 ${
+              filters.approvalStatus === 'PENDING' ? 'btn-pill-primary' : 'btn-pill-secondary'
+            }`}
+          >
+            <span>
+              {filters.approvalStatus === 'PENDING' ? '✓ In Approval Queue' : 'Pending Approval'}
+            </span>
+            {pendingApprovalCount !== null && pendingApprovalCount > 0 && (
+              <span
+                className={`px-1.5 py-0.2 text-[10px] font-bold rounded-full ${
+                  filters.approvalStatus === 'PENDING'
+                    ? 'bg-amber-400 text-neutral-950'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {pendingApprovalCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={() =>
               setFilters((f) => ({
                 ...f,
                 needsManualReview: f.needsManualReview === 'true' ? '' : 'true',
-                page: 1,
               }))
             }
-            className={
+            className={`cursor-pointer ${
               filters.needsManualReview === 'true' ? 'btn-pill-primary' : 'btn-pill-secondary'
-            }
+            }`}
           >
             {filters.needsManualReview === 'true' ? '✓ In Review Queue' : 'Manual Review Queue'}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setFilters((f) => ({
+                ...f,
+                crawlFailed: f.crawlFailed === 'true' ? '' : 'true',
+              }))
+            }
+            className={`cursor-pointer inline-flex items-center gap-1.5 ${
+              filters.crawlFailed === 'true' ? 'btn-pill-primary' : 'btn-pill-secondary'
+            }`}
+            title="Show companies skipped by crawl:daily due to prior crawl failures"
+          >
+            <span>{filters.crawlFailed === 'true' ? '✓ Crawl Failed' : 'Crawl Failed'}</span>
+            {crawlFailedCount !== null && crawlFailedCount > 0 && (
+              <span
+                className={`px-1.5 py-0.2 text-[10px] font-bold rounded-full ${
+                  filters.crawlFailed === 'true'
+                    ? 'bg-rose-400 text-neutral-950'
+                    : 'bg-rose-100 text-rose-800'
+                }`}
+              >
+                {crawlFailedCount}
+              </span>
+            )}
           </button>
           <Link href="/admin/companies/new" className="btn-pill-primary">
             + Add Company
@@ -235,62 +686,9 @@ export default function AdminCompaniesPage() {
       </div>
 
       {/* Filter Row matching Figma image 2 */}
-      <form onSubmit={search} className="flex flex-wrap items-end gap-3 mb-8">
-        <div className="w-full sm:w-64">
-          <label htmlFor="search-companies-input" className="text-xs font-semibold text-neutral-500 mb-1">
-            Search companies
-          </label>
-          <input
-            id="search-companies-input"
-            name="search"
-            defaultValue={filters.search}
-            className="input-clean"
-            placeholder="Company, domain, location"
-            maxLength={200}
-          />
-        </div>
-        <div className="w-full sm:w-48">
-          <label htmlFor="category-select" className="text-xs font-semibold text-neutral-500 mb-1">
-            Category
-          </label>
-          <select
-            id="category-select"
-            name="category"
-            defaultValue={filters.category}
-            aria-label="Category"
-            className="select-clean"
-          >
-            <option value="">All categories</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.name}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="w-full sm:w-48">
-          <label htmlFor="action-select" className="text-xs font-semibold text-neutral-500 mb-1">
-            Action
-          </label>
-          <select
-            id="action-select"
-            name="action"
-            defaultValue={filters.action}
-            aria-label="Research action"
-            className="select-clean"
-          >
-            <option value="">All</option>
-            {companyActions.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button type="submit" className="btn-pill-primary" disabled={loading}>
-          Search
-        </button>
-      </form>
+      <div ref={filtersSectionRef} className="mb-8">
+        {renderFilterForm('page-')}
+      </div>
 
       {successMessage && (
         <div
@@ -329,11 +727,13 @@ export default function AdminCompaniesPage() {
         </div>
       )}
 
-      {loading && <p className="py-8 text-sm text-neutral-400">Loading companies…</p>}
+      {loading && rows.length === 0 && (
+        <p className="py-8 text-sm text-neutral-400">Loading companies…</p>
+      )}
 
-      {!loading && !error && result && (
+      {(!loading || rows.length > 0) && !error && (
         <>
-          {result.rows.length === 0 ? (
+          {rows.length === 0 ? (
             <div className="py-12 text-center text-sm text-neutral-400 border border-neutral-100 rounded-2xl">
               No companies match these filters.
             </div>
@@ -353,7 +753,7 @@ export default function AdminCompaniesPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {result.rows.map((company) => (
+                  {rows.map((company) => (
                     <tr key={company.id} className="hover:bg-neutral-50/50 transition">
                       <td>
                         <Link
@@ -362,6 +762,15 @@ export default function AdminCompaniesPage() {
                         >
                           {company.name}
                         </Link>
+                        {company.suggestedByCandidate && (
+                          <span
+                            className="text-[11px] text-amber-800 flex items-center gap-1 mt-0.5 font-sans"
+                            title={`Suggested by ${company.suggestedByCandidate.name} (${company.suggestedByCandidate.email})`}
+                          >
+                            <span className="font-semibold">Candidate:</span>{' '}
+                            {company.suggestedByCandidate.name}
+                          </span>
+                        )}
                         {company.websiteUrl && (
                           <a
                             href={company.websiteUrl}
@@ -419,8 +828,34 @@ export default function AdminCompaniesPage() {
                         <span className={company.active ? 'badge-success' : 'badge-neutral'}>
                           {company.active ? 'Active' : 'Inactive'}
                         </span>
-                        {company.needsManualReview && (
+                        {company.approvalStatus === 'PENDING' && (
+                          <span className="inline-flex items-center gap-1 ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                            Pending
+                          </span>
+                        )}
+                        {company.approvalStatus === 'REJECTED' && (
+                          <span className="inline-flex items-center gap-1 ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200">
+                            Rejected
+                          </span>
+                        )}
+                        {company.needsManualReview && company.approvalStatus !== 'PENDING' && (
                           <span className="badge-review ml-1.5">Review</span>
+                        )}
+                        {company.crawlFailed && (
+                          <span
+                            className="inline-flex items-center gap-1 ml-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200"
+                            title={
+                              company.lastCrawlError
+                                ? `Failed ${company.crawlFailureCount ?? 1}x: ${company.lastCrawlError}`
+                                : 'Skipped by crawl:daily due to crawl failure'
+                            }
+                          >
+                            Crawl Failed
+                            {(company.crawlFailureCount ?? 0) > 1
+                              ? ` (${company.crawlFailureCount})`
+                              : ''}
+                          </span>
                         )}
                       </td>
                       <td className="text-xs text-neutral-400 whitespace-nowrap">
@@ -433,29 +868,55 @@ export default function AdminCompaniesPage() {
                           : '—'}
                       </td>
                       <td className="text-right pr-4 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCompanyToDelete(company);
-                            setDeleteError('');
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200/80 hover:border-rose-600 transition shadow-xs cursor-pointer"
-                          title={`Delete ${company.name}`}
-                        >
-                          <svg
-                            className="w-3.5 h-3.5"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
+                        <div className="inline-flex items-center gap-1.5">
+                          {company.approvalStatus === 'PENDING' && (
+                            <>
+                              <Link
+                                href={`/admin/companies/${encodeURIComponent(company.id)}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold text-neutral-800 hover:text-black bg-neutral-100 hover:bg-neutral-200 border border-neutral-200 transition shadow-xs cursor-pointer"
+                                title="Review & edit company details before approving"
+                              >
+                                Review & Edit
+                              </Link>
+                              <button
+                                type="button"
+                                disabled={approvingId === company.id}
+                                onClick={() => void quickApproveCompany(company)}
+                                className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-xs cursor-pointer disabled:opacity-50"
+                                title="Approve & make publicly visible"
+                              >
+                                {approvingId === company.id ? (
+                                  <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                ) : (
+                                  <span>✓ Approve</span>
+                                )}
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCompanyToDelete(company);
+                              setDeleteError('');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200/80 hover:border-rose-600 transition shadow-xs cursor-pointer"
+                            title={`Delete ${company.name}`}
                           >
-                            <path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2m-6 5v6m4-6v6" />
-                          </svg>
-                          <span>Delete</span>
-                        </button>
+                            <svg
+                              className="w-3.5 h-3.5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6m3 0V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2m-6 5v6m4-6v6" />
+                            </svg>
+                            <span>Delete</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -464,31 +925,52 @@ export default function AdminCompaniesPage() {
             </div>
           )}
 
-          {/* Clean Pagination matching Figma */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-neutral-100">
-            <p className="text-xs text-neutral-500">
-              {result.total} {result.total === 1 ? 'company' : 'companies'} · Page {result.page} of{' '}
-              {Math.max(1, Math.ceil(result.total / result.pageSize))}
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                className="btn-pill-secondary text-xs"
-                disabled={filters.page === 1}
-                onClick={() => setFilters((value) => ({ ...value, page: value.page - 1 }))}
-              >
-                Previous
-              </button>
-              <button
-                className="btn-pill-secondary text-xs"
-                disabled={result.page * result.pageSize >= result.total}
-                onClick={() => setFilters((value) => ({ ...value, page: value.page + 1 }))}
-              >
-                Next
-              </button>
+          {/* Scrolling Sentinel for Lazy Loading / Infinite Scroll */}
+          <div ref={sentinelRef} className="h-6" />
+
+          {/* Loading More Indicator */}
+          {loadingMore && (
+            <div className="py-4 text-center text-xs text-neutral-500 flex items-center justify-center gap-2">
+              <span className="inline-block w-3.5 h-3.5 border-2 border-neutral-300 border-t-black rounded-full animate-spin" />
+              Loading more companies…
             </div>
-          </div>
+          )}
+
+          {/* End of list message */}
+          {!hasMore && rows.length > 0 && !loadingMore && (
+            <div className="py-4 text-center text-xs text-neutral-400">
+              All {total} companies loaded
+            </div>
+          )}
         </>
       )}
+
+      {/* Sticky Bottom Pagination & Status Bar */}
+      {(!loading || rows.length > 0) && rows.length > 0 && (
+        <PaginationBar
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          loadedCount={rows.length}
+          itemLabel={total === 1 ? 'company' : 'companies'}
+          hasMore={hasMore}
+          loading={loading}
+          loadingMore={loadingMore}
+          navigatingPage={navigatingPage}
+          pinPagination={pinPagination}
+          onTogglePin={togglePinPagination}
+          onLoadMore={() => void loadMore()}
+          onGoToPage={(p) => void goToPage(p)}
+          barRef={barRef}
+          isInsideAdmin={true}
+        />
+      )}
+
+      {/* Floating Toggle Button: shown in bottom-right corner when bar is not pinned and not currently in view */}
+      <FloatingPaginationToggle
+        show={!pinPagination && !isBarInView && (!loading || rows.length > 0)}
+        onTogglePin={togglePinPagination}
+      />
 
       {/* Batch LinkedIn Enrichment Modal */}
       {batchModalOpen && (
@@ -500,7 +982,8 @@ export default function AdminCompaniesPage() {
                   <span>⚡ Batch LinkedIn Enrichment Crawler</span>
                 </h3>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  Scrapes LinkedIn profiles, extracts official websites, and auto-detects career URLs
+                  Scrapes LinkedIn profiles, extracts official websites, and auto-detects career
+                  URLs
                 </p>
               </div>
               <button
@@ -556,7 +1039,9 @@ export default function AdminCompaniesPage() {
                   </div>
 
                   <p className="text-xs text-neutral-500 leading-relaxed bg-amber-50/60 text-amber-800 p-3 rounded-xl border border-amber-200">
-                    ℹ️ Crawls LinkedIn with Googlebot crawler headers to avoid login walls, extracts the canonical company website, and tests common career endpoints (/careers, /jobs, /join-us).
+                    ℹ️ Crawls LinkedIn with Googlebot crawler headers to avoid login walls, extracts
+                    the canonical company website, and tests common career endpoints (/careers,
+                    /jobs, /join-us).
                   </p>
                 </div>
               )}
@@ -741,7 +1226,9 @@ export default function AdminCompaniesPage() {
               </p>
 
               <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl text-xs text-amber-900 leading-relaxed">
-                ⚠️ <strong>Permanent Action:</strong> Associated crawl logs, discovered jobs, and candidate bookmarks for this company will also be removed. This action <strong>cannot be undone</strong>.
+                ⚠️ <strong>Permanent Action:</strong> Associated crawl logs, discovered jobs, and
+                candidate bookmarks for this company will also be removed. This action{' '}
+                <strong>cannot be undone</strong>.
               </div>
 
               {deleteError && (
@@ -786,7 +1273,89 @@ export default function AdminCompaniesPage() {
           </div>
         </div>
       )}
+
+      {/* Floating Top-Right Filter Button */}
+      <FloatingCategoriesFiltersButton
+        show={showFloatingFilterBtn}
+        activeFiltersCount={activeFiltersCount}
+        onClick={() => setFilterPopupOpen(true)}
+      />
+
+      {/* Categories & Filters Pop-up Modal */}
+      <CategoriesFiltersModal
+        isOpen={filterPopupOpen}
+        onClose={() => setFilterPopupOpen(false)}
+        onApplyAndClose={() => {
+          setFilters((prev) => ({
+            ...prev,
+            search: searchInput.trim(),
+            category: categoryInput,
+            action: actionInput,
+            approvalStatus: approvalInput,
+          }));
+          setFilterPopupOpen(false);
+        }}
+        title="Filter Companies"
+        subtitle="Filter companies by keyword, category, research action, approval status, and review queues"
+        total={total}
+        summaryText={
+          total === 1 ? 'company matches current filters' : 'companies match current filters'
+        }
+        hasActiveFilters={hasActiveFilters}
+        onReset={handleResetFilters}
+        applyLabel="Search Companies"
+      >
+        <div className="space-y-4">
+          {renderFilterForm('modal-', true)}
+
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-neutral-100">
+            <span className="text-xs font-semibold text-neutral-400 mr-1">Queues:</span>
+            <button
+              type="button"
+              onClick={() => {
+                const nextApproval = filters.approvalStatus === 'PENDING' ? '' : 'PENDING';
+                setApprovalInput(nextApproval);
+                setFilters((f) => ({
+                  ...f,
+                  approvalStatus: nextApproval,
+                }));
+              }}
+              className={`cursor-pointer inline-flex items-center gap-1.5 text-xs ${
+                filters.approvalStatus === 'PENDING' ? 'btn-pill-primary' : 'btn-pill-secondary'
+              }`}
+            >
+              <span>
+                {filters.approvalStatus === 'PENDING' ? '✓ In Approval Queue' : 'Pending Approval'}
+              </span>
+              {pendingApprovalCount !== null && pendingApprovalCount > 0 && (
+                <span
+                  className={`px-1.5 py-0.2 text-[10px] font-bold rounded-full ${
+                    filters.approvalStatus === 'PENDING'
+                      ? 'bg-amber-400 text-neutral-950'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {pendingApprovalCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setFilters((f) => ({
+                  ...f,
+                  needsManualReview: f.needsManualReview === 'true' ? '' : 'true',
+                }))
+              }
+              className={`cursor-pointer text-xs ${
+                filters.needsManualReview === 'true' ? 'btn-pill-primary' : 'btn-pill-secondary'
+              }`}
+            >
+              {filters.needsManualReview === 'true' ? '✓ In Review Queue' : 'Manual Review Queue'}
+            </button>
+          </div>
+        </div>
+      </CategoriesFiltersModal>
     </div>
   );
 }
-

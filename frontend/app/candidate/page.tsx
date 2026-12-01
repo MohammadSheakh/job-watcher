@@ -190,7 +190,10 @@ export default function CandidateHomePage() {
               <p className="text-[11px] uppercase tracking-wider font-bold text-neutral-400 mb-0.5">
                 Matching Profile
               </p>
-              <h2 id="matching-profile-heading" className="text-xl font-bold tracking-tight text-neutral-950">
+              <h2
+                id="matching-profile-heading"
+                className="text-xl font-bold tracking-tight text-neutral-950"
+              >
                 Your preferences
               </h2>
             </div>
@@ -207,19 +210,27 @@ export default function CandidateHomePage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-3 pt-2 text-xs">
             <div className="flex justify-between py-2 border-b border-neutral-50">
               <span className="text-neutral-500">Skills</span>
-              <span className="font-semibold text-neutral-900">{profile?.skills || 'Not specified'}</span>
+              <span className="font-semibold text-neutral-900">
+                {profile?.skills || 'Not specified'}
+              </span>
             </div>
             <div className="flex justify-between py-2 border-b border-neutral-50">
               <span className="text-neutral-500">Locations</span>
-              <span className="font-semibold text-neutral-900">{profile?.preferred_locations || 'Any'}</span>
+              <span className="font-semibold text-neutral-900">
+                {profile?.preferred_locations || 'Any'}
+              </span>
             </div>
             <div className="flex justify-between py-2 border-b border-neutral-50">
               <span className="text-neutral-500">Preferred categories</span>
-              <span className="font-semibold text-neutral-900">{profile?.preferred_categories || 'None'}</span>
+              <span className="font-semibold text-neutral-900">
+                {profile?.preferred_categories || 'None'}
+              </span>
             </div>
             <div className="flex justify-between py-2 border-b border-neutral-50">
               <span className="text-neutral-500">Excluded categories</span>
-              <span className="font-semibold text-neutral-900">{profile?.excluded_categories || 'None'}</span>
+              <span className="font-semibold text-neutral-900">
+                {profile?.excluded_categories || 'None'}
+              </span>
             </div>
           </div>
         </section>

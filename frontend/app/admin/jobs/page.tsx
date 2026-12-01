@@ -1,7 +1,14 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAdminApi } from '../../../lib/admin-api';
+import { PaginationBar, FloatingPaginationToggle } from '../../../lib/pagination-bar';
+import { JobMaintenanceModal } from '../../../lib/job-maintenance-modal';
+import {
+  CategoriesFiltersModal,
+  FloatingCategoriesFiltersButton,
+  useScrollPastRef,
+} from '../../../lib/floating-filter-modal';
 
 interface JobRow {
   id: string;
@@ -66,12 +73,76 @@ export default function AdminJobsPage() {
     sector: '',
     categoryScope: 'all' as 'all' | 'job' | 'company',
     status: 'OPEN',
-    page: 1,
   });
+  const [searchInput, setSearchInput] = useState('');
+  const [filterPopupOpen, setFilterPopupOpen] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [result, setResult] = useState<JobPage | null>(null);
+  const [rows, setRows] = useState<JobRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [navigatingPage, setNavigatingPage] = useState<number | null>(null);
   const [error, setError] = useState('');
+
+  // Toggle state to keep bottom pagination bar visible at all times vs normal scroll
+  const [pinPagination, setPinPagination] = useState(false);
+  const [isBarInView, setIsBarInView] = useState(false);
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const barRef = useRef<HTMLElement | null>(null);
+  const filtersSectionRef = useRef<HTMLDivElement | null>(null);
+  const showFloatingFilterBtn = useScrollPastRef(filtersSectionRef);
+  const requestId = useRef(0);
+  const pageSize = 25;
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const hasMore = page < totalPages && rows.length < total;
+
+  // Restore pagination pin preference from localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('admin_pin_pagination');
+      if (saved !== null) {
+        setPinPagination(saved === 'true');
+      }
+    } catch {
+      // Storage access restrictions
+    }
+  }, []);
+
+  const togglePinPagination = () => {
+    setPinPagination((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('admin_pin_pagination', String(next));
+      } catch {
+        // Storage access restrictions
+      }
+      return next;
+    });
+  };
+
+  // Track if pagination bar is in view when in normal mode
+  useEffect(() => {
+    if (pinPagination) {
+      setIsBarInView(true);
+      return;
+    }
+    const bar = barRef.current;
+    if (!bar) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsBarInView(entry?.isIntersecting ?? false);
+      },
+      { threshold: 0.1 },
+    );
+
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [pinPagination, rows.length]);
 
   // Fetch available categories once on mount
   useEffect(() => {
@@ -82,15 +153,64 @@ export default function AdminJobsPage() {
     return () => controller.abort();
   }, [api]);
 
-  // Fetch filtered jobs
+  // Load initial page (Page 1) when filters change
+  const loadInitial = useCallback(
+    async (signal?: AbortSignal) => {
+      const id = ++requestId.current;
+      setLoading(true);
+      setError('');
+
+      const query = new URLSearchParams({
+        page: '1',
+        pageSize: String(pageSize),
+      });
+      if (filters.search) query.set('search', filters.search);
+      if (filters.status) query.set('status', filters.status);
+      if (filters.technology) query.set('technology', filters.technology);
+      if (filters.domain) query.set('domain', filters.domain);
+      if (filters.sector) query.set('sector', filters.sector);
+      if (filters.categoryScope && filters.categoryScope !== 'all') {
+        query.set('categoryScope', filters.categoryScope);
+      }
+
+      try {
+        const data = await api<JobPage>(`/admin/jobs?${query.toString()}`, { signal });
+        if (signal?.aborted || id !== requestId.current) return;
+
+        setRows(data.rows);
+        setTotal(data.total);
+        setPage(1);
+      } catch (err) {
+        if (signal?.aborted || id !== requestId.current) return;
+        setError(err instanceof Error ? err.message : 'Failed to load jobs.');
+      } finally {
+        if (!signal?.aborted && id === requestId.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [api, filters],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError('');
+    void loadInitial(controller.signal);
+    return () => {
+      controller.abort();
+      requestId.current += 1;
+    };
+  }, [loadInitial]);
+
+  // Load more for infinite scroll
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMore || !hasMore) return;
+    const nextPage = page + 1;
+    const id = requestId.current;
+    setLoadingMore(true);
 
     const query = new URLSearchParams({
-      page: String(filters.page),
-      pageSize: '25',
+      page: String(nextPage),
+      pageSize: String(pageSize),
     });
     if (filters.search) query.set('search', filters.search);
     if (filters.status) query.set('status', filters.status);
@@ -101,37 +221,106 @@ export default function AdminJobsPage() {
       query.set('categoryScope', filters.categoryScope);
     }
 
-    api<JobPage>(`/admin/jobs?${query.toString()}`, { signal: controller.signal })
-      .then((data) => setResult(data))
-      .catch((err) => {
-        if (!controller.signal.aborted) {
-          setError(err instanceof Error ? err.message : 'Failed to load jobs.');
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
+    try {
+      const data = await api<JobPage>(`/admin/jobs?${query.toString()}`);
+      if (id !== requestId.current) return;
 
-    return () => controller.abort();
-  }, [api, filters]);
+      setRows((prev) => {
+        const existingIds = new Set(prev.map((r) => r.id));
+        const novel = data.rows.filter((r) => !existingIds.has(r.id));
+        return [...prev, ...novel];
+      });
+      setTotal(data.total);
+      setPage(nextPage);
+    } catch (err) {
+      if (id !== requestId.current) return;
+      setError(err instanceof Error ? err.message : 'Failed to load more jobs.');
+    } finally {
+      if (id === requestId.current) {
+        setLoadingMore(false);
+      }
+    }
+  }, [api, filters, hasMore, loading, loadingMore, page]);
+
+  // Direct page jump
+  const goToPage = useCallback(
+    async (targetPage: number) => {
+      if (
+        targetPage < 1 ||
+        targetPage > totalPages ||
+        targetPage === page ||
+        loading ||
+        loadingMore ||
+        navigatingPage !== null
+      ) {
+        return;
+      }
+
+      const id = ++requestId.current;
+      setNavigatingPage(targetPage);
+      setError('');
+
+      const query = new URLSearchParams({
+        page: String(targetPage),
+        pageSize: String(pageSize),
+      });
+      if (filters.search) query.set('search', filters.search);
+      if (filters.status) query.set('status', filters.status);
+      if (filters.technology) query.set('technology', filters.technology);
+      if (filters.domain) query.set('domain', filters.domain);
+      if (filters.sector) query.set('sector', filters.sector);
+      if (filters.categoryScope && filters.categoryScope !== 'all') {
+        query.set('categoryScope', filters.categoryScope);
+      }
+
+      try {
+        const data = await api<JobPage>(`/admin/jobs?${query.toString()}`);
+        if (id !== requestId.current) return;
+
+        setRows(data.rows);
+        setTotal(data.total);
+        setPage(targetPage);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch (err) {
+        if (id !== requestId.current) return;
+        setError(err instanceof Error ? err.message : `Failed to load page ${targetPage}.`);
+      } finally {
+        if (id === requestId.current) {
+          setNavigatingPage(null);
+        }
+      }
+    },
+    [api, filters, loading, loadingMore, navigatingPage, page, totalPages],
+  );
+
+  // Sentinel IntersectionObserver
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasMore && !loading && !loadingMore) {
+          void loadMore();
+        }
+      },
+      { rootMargin: '300px' },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, loading, loadingMore, loadMore]);
 
   function handleFilter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
     setFilters((prev) => ({
       ...prev,
-      search: String(form.get('search') ?? '').trim(),
-      technology: String(form.get('technology') ?? ''),
-      domain: String(form.get('domain') ?? ''),
-      sector: String(form.get('sector') ?? ''),
-      categoryScope:
-        (String(form.get('categoryScope') ?? 'all') as 'all' | 'job' | 'company') || 'all',
-      status: String(form.get('status') ?? ''),
-      page: 1,
+      search: searchInput.trim(),
     }));
   }
 
   function handleReset() {
+    setSearchInput('');
     setFilters({
       search: '',
       technology: '',
@@ -139,7 +328,6 @@ export default function AdminJobsPage() {
       sector: '',
       categoryScope: 'all',
       status: 'OPEN',
-      page: 1,
     });
   }
 
@@ -157,118 +345,137 @@ export default function AdminJobsPage() {
 
   const hasActiveFilters = Boolean(
     filters.search ||
-      filters.technology ||
-      filters.domain ||
-      filters.sector ||
-      filters.categoryScope !== 'all' ||
-      (filters.status && filters.status !== 'OPEN'),
+    filters.technology ||
+    filters.domain ||
+    filters.sector ||
+    filters.categoryScope !== 'all' ||
+    (filters.status && filters.status !== 'OPEN'),
   );
 
-  const totalPages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
+  const activeFiltersCount = [
+    Boolean(filters.search),
+    Boolean(filters.technology),
+    Boolean(filters.domain),
+    Boolean(filters.sector),
+    filters.categoryScope !== 'all',
+    Boolean(filters.status && filters.status !== 'OPEN'),
+  ].filter(Boolean).length;
 
-  return (
-    <div className="max-w-6xl">
-      {/* Header matching Figma image 7 */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight text-neutral-900">Jobs</h1>
-        <p className="text-sm text-neutral-500 mt-1">Discovered and deduplicated openings</p>
-      </div>
+  function renderFilterForm(idPrefix = '', inModal = false) {
+    const fieldGridClass = inModal
+      ? 'grid grid-cols-1 sm:grid-cols-2 gap-4'
+      : 'flex flex-wrap items-end gap-3';
 
-      {/* Filter Row matching Technology, Domain, Sector grouping */}
-      <form onSubmit={handleFilter} className="space-y-4 mb-8">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="w-full sm:w-60">
-            <label htmlFor="job-search" className="text-xs font-semibold text-neutral-500 mb-1">
+    return (
+      <form
+        onSubmit={(e) => {
+          handleFilter(e);
+          if (inModal) setFilterPopupOpen(false);
+        }}
+        className="space-y-4"
+      >
+        <div className={fieldGridClass}>
+          <div className={inModal ? 'sm:col-span-2' : 'w-full sm:w-60'}>
+            <label
+              htmlFor={`${idPrefix}job-search`}
+              className="text-xs font-semibold text-neutral-500 mb-1"
+            >
               Search
             </label>
             <input
-              id="job-search"
+              id={`${idPrefix}job-search`}
               name="search"
-              defaultValue={filters.search}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Job, company, skills"
               className="input-clean"
             />
           </div>
 
-          <div className="w-full sm:w-44">
-            <label htmlFor="filter-tech" className="text-xs font-semibold text-neutral-500 mb-1">
+          <div className={inModal ? 'w-full' : 'w-full sm:w-44'}>
+            <label
+              htmlFor={`${idPrefix}filter-tech`}
+              className="text-xs font-semibold text-neutral-500 mb-1"
+            >
               Technology
             </label>
             <select
-              id="filter-tech"
+              id={`${idPrefix}filter-tech`}
               name="technology"
               value={filters.technology}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, technology: e.target.value, page: 1 }))
-              }
+              onChange={(e) => setFilters((prev) => ({ ...prev, technology: e.target.value }))}
               className="select-clean"
             >
               <option value="">All technologies</option>
               {technologies.map((t) => (
-                <option key={t.id} value={t.name}>
+                <option key={`${idPrefix}${t.id}`} value={t.name}>
                   {t.name}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="w-full sm:w-44">
-            <label htmlFor="filter-domain" className="text-xs font-semibold text-neutral-500 mb-1">
+          <div className={inModal ? 'w-full' : 'w-full sm:w-44'}>
+            <label
+              htmlFor={`${idPrefix}filter-domain`}
+              className="text-xs font-semibold text-neutral-500 mb-1"
+            >
               Domain
             </label>
             <select
-              id="filter-domain"
+              id={`${idPrefix}filter-domain`}
               name="domain"
               value={filters.domain}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, domain: e.target.value, page: 1 }))
-              }
+              onChange={(e) => setFilters((prev) => ({ ...prev, domain: e.target.value }))}
               className="select-clean"
             >
               <option value="">All domains</option>
               {domains.map((d) => (
-                <option key={d.id} value={d.name}>
+                <option key={`${idPrefix}${d.id}`} value={d.name}>
                   {d.name}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="w-full sm:w-44">
-            <label htmlFor="filter-sector" className="text-xs font-semibold text-neutral-500 mb-1">
+          <div className={inModal ? 'w-full' : 'w-full sm:w-44'}>
+            <label
+              htmlFor={`${idPrefix}filter-sector`}
+              className="text-xs font-semibold text-neutral-500 mb-1"
+            >
               Sector
             </label>
             <select
-              id="filter-sector"
+              id={`${idPrefix}filter-sector`}
               name="sector"
               value={filters.sector}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, sector: e.target.value, page: 1 }))
-              }
+              onChange={(e) => setFilters((prev) => ({ ...prev, sector: e.target.value }))}
               className="select-clean"
             >
               <option value="">All sectors</option>
               {sectors.map((s) => (
-                <option key={s.id} value={s.name}>
+                <option key={`${idPrefix}${s.id}`} value={s.name}>
                   {s.name}
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="w-full sm:w-44">
-            <label htmlFor="filter-scope" className="text-xs font-semibold text-neutral-500 mb-1">
+          <div className={inModal ? 'w-full' : 'w-full sm:w-44'}>
+            <label
+              htmlFor={`${idPrefix}filter-scope`}
+              className="text-xs font-semibold text-neutral-500 mb-1"
+            >
               Match Scope
             </label>
             <select
-              id="filter-scope"
+              id={`${idPrefix}filter-scope`}
               name="categoryScope"
               value={filters.categoryScope}
               onChange={(e) =>
                 setFilters((prev) => ({
                   ...prev,
                   categoryScope: e.target.value as 'all' | 'job' | 'company',
-                  page: 1,
                 }))
               }
               className="select-clean"
@@ -279,17 +486,18 @@ export default function AdminJobsPage() {
             </select>
           </div>
 
-          <div className="w-full sm:w-36">
-            <label htmlFor="filter-status" className="text-xs font-semibold text-neutral-500 mb-1">
+          <div className={inModal ? 'w-full' : 'w-full sm:w-36'}>
+            <label
+              htmlFor={`${idPrefix}filter-status`}
+              className="text-xs font-semibold text-neutral-500 mb-1"
+            >
               Status
             </label>
             <select
-              id="filter-status"
+              id={`${idPrefix}filter-status`}
               name="status"
               value={filters.status}
-              onChange={(e) =>
-                setFilters((prev) => ({ ...prev, status: e.target.value, page: 1 }))
-              }
+              onChange={(e) => setFilters((prev) => ({ ...prev, status: e.target.value }))}
               className="select-clean"
             >
               <option value="">All statuses</option>
@@ -298,21 +506,23 @@ export default function AdminJobsPage() {
             </select>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button type="submit" className="btn-pill-primary" disabled={loading}>
-              Filter
-            </button>
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={handleReset}
-                className="btn-pill-secondary text-xs"
-                disabled={loading}
-              >
-                Reset
+          {!inModal && (
+            <div className="flex items-center gap-2">
+              <button type="submit" className="btn-pill-primary" disabled={loading}>
+                Filter
               </button>
-            )}
-          </div>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="btn-pill-secondary text-xs"
+                  disabled={loading}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Active Filter Chips */}
@@ -321,10 +531,13 @@ export default function AdminJobsPage() {
             <span className="text-neutral-400 font-medium">Active filters:</span>
             {filters.search && (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-800 text-xs font-medium">
-                Search: "{filters.search}"
+                Search: &quot;{filters.search}&quot;
                 <button
                   type="button"
-                  onClick={() => setFilters((prev) => ({ ...prev, search: '', page: 1 }))}
+                  onClick={() => {
+                    setSearchInput('');
+                    setFilters((prev) => ({ ...prev, search: '' }));
+                  }}
                   className="hover:text-black ml-0.5 cursor-pointer"
                 >
                   ✕
@@ -336,7 +549,7 @@ export default function AdminJobsPage() {
                 Tech: {filters.technology}
                 <button
                   type="button"
-                  onClick={() => setFilters((prev) => ({ ...prev, technology: '', page: 1 }))}
+                  onClick={() => setFilters((prev) => ({ ...prev, technology: '' }))}
                   className="hover:text-blue-900 ml-0.5 cursor-pointer"
                 >
                   ✕
@@ -348,7 +561,7 @@ export default function AdminJobsPage() {
                 Domain: {filters.domain}
                 <button
                   type="button"
-                  onClick={() => setFilters((prev) => ({ ...prev, domain: '', page: 1 }))}
+                  onClick={() => setFilters((prev) => ({ ...prev, domain: '' }))}
                   className="hover:text-emerald-900 ml-0.5 cursor-pointer"
                 >
                   ✕
@@ -360,7 +573,7 @@ export default function AdminJobsPage() {
                 Sector: {filters.sector}
                 <button
                   type="button"
-                  onClick={() => setFilters((prev) => ({ ...prev, sector: '', page: 1 }))}
+                  onClick={() => setFilters((prev) => ({ ...prev, sector: '' }))}
                   className="hover:text-purple-900 ml-0.5 cursor-pointer"
                 >
                   ✕
@@ -372,9 +585,7 @@ export default function AdminJobsPage() {
                 Scope: {filters.categoryScope === 'job' ? 'Job Role Only' : 'Company Only'}
                 <button
                   type="button"
-                  onClick={() =>
-                    setFilters((prev) => ({ ...prev, categoryScope: 'all', page: 1 }))
-                  }
+                  onClick={() => setFilters((prev) => ({ ...prev, categoryScope: 'all' }))}
                   className="hover:text-violet-900 ml-0.5 cursor-pointer"
                 >
                   ✕
@@ -386,7 +597,7 @@ export default function AdminJobsPage() {
                 Status: {filters.status}
                 <button
                   type="button"
-                  onClick={() => setFilters((prev) => ({ ...prev, status: 'OPEN', page: 1 }))}
+                  onClick={() => setFilters((prev) => ({ ...prev, status: 'OPEN' }))}
                   className="hover:text-black ml-0.5 cursor-pointer"
                 >
                   ✕
@@ -403,6 +614,34 @@ export default function AdminJobsPage() {
           </div>
         )}
       </form>
+    );
+  }
+
+  return (
+    <div className={`max-w-6xl ${pinPagination ? 'pb-28 sm:pb-24' : 'pb-12'}`}>
+      {/* Header matching Figma image 7 */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-neutral-900">Jobs</h1>
+          <p className="text-sm text-neutral-500 mt-1">Discovered and deduplicated openings</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMaintenanceOpen(true)}
+            className="btn-pill-secondary text-xs px-3.5 py-2 font-semibold flex items-center gap-1.5 cursor-pointer hover:bg-neutral-100 transition"
+            title="Soft delete or hard delete jobs before fresh crawl"
+          >
+            <span>⚙️</span>
+            <span>Job Lifecycle & Purge</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Row matching Technology, Domain, Sector grouping */}
+      <div ref={filtersSectionRef} className="mb-8">
+        {renderFilterForm('page-')}
+      </div>
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 mb-6" role="alert">
@@ -410,11 +649,13 @@ export default function AdminJobsPage() {
         </div>
       )}
 
-      {loading && <p className="py-8 text-sm text-neutral-400">Loading jobs…</p>}
+      {loading && rows.length === 0 && (
+        <p className="py-8 text-sm text-neutral-400">Loading jobs…</p>
+      )}
 
-      {!loading && !error && result && (
+      {(!loading || rows.length > 0) && !error && (
         <>
-          {result.rows.length === 0 ? (
+          {rows.length === 0 ? (
             <div className="py-12 text-center text-sm text-neutral-400 border border-neutral-100 rounded-2xl">
               No jobs found matching the current filters.
             </div>
@@ -433,7 +674,7 @@ export default function AdminJobsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {result.rows.map((job) => {
+                  {rows.map((job) => {
                     const expired = isPastDeadline(job.applicationDeadline);
                     return (
                       <tr key={job.id} className="hover:bg-neutral-50/50 transition">
@@ -472,7 +713,9 @@ export default function AdminJobsPage() {
                             {/* Job Role categories */}
                             {job.jobCategories && job.jobCategories.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                                <span className="text-[10px] font-semibold text-blue-600 mr-0.5">Job:</span>
+                                <span className="text-[10px] font-semibold text-blue-600 mr-0.5">
+                                  Job:
+                                </span>
                                 {job.jobCategories.map((c) => {
                                   const cat = categories.find(
                                     (item) => item.name.toLowerCase() === c.toLowerCase(),
@@ -497,10 +740,10 @@ export default function AdminJobsPage() {
                                             page: 1,
                                           }));
                                         } else {
+                                          setSearchInput(c);
                                           setFilters((prev) => ({
                                             ...prev,
                                             search: c,
-                                            page: 1,
                                           }));
                                         }
                                       }}
@@ -517,7 +760,9 @@ export default function AdminJobsPage() {
                             {/* Company categories */}
                             {job.companyCategories.length > 0 && (
                               <div className="flex flex-wrap items-center gap-1 mt-1">
-                                <span className="text-[10px] font-semibold text-neutral-400 mr-0.5">Co:</span>
+                                <span className="text-[10px] font-semibold text-neutral-400 mr-0.5">
+                                  Co:
+                                </span>
                                 {job.companyCategories.map((c) => {
                                   const cat = categories.find(
                                     (item) => item.name.toLowerCase() === c.toLowerCase(),
@@ -549,10 +794,10 @@ export default function AdminJobsPage() {
                                             page: 1,
                                           }));
                                         } else {
+                                          setSearchInput(c);
                                           setFilters((prev) => ({
                                             ...prev,
                                             search: c,
-                                            page: 1,
                                           }));
                                         }
                                       }}
@@ -575,9 +820,7 @@ export default function AdminJobsPage() {
                         </td>
                         <td className="whitespace-nowrap">
                           <span
-                            className={
-                              job.status === 'OPEN' ? 'badge-success' : 'badge-neutral'
-                            }
+                            className={job.status === 'OPEN' ? 'badge-success' : 'badge-neutral'}
                           >
                             {job.status}
                           </span>
@@ -588,9 +831,7 @@ export default function AdminJobsPage() {
                         <td className="text-xs whitespace-nowrap">
                           {job.applicationDeadline ? (
                             <span
-                              className={
-                                expired ? 'text-rose-600 font-medium' : 'text-neutral-600'
-                              }
+                              className={expired ? 'text-rose-600 font-medium' : 'text-neutral-600'}
                             >
                               {formatDate(job.applicationDeadline)}
                               {expired && (
@@ -623,31 +864,89 @@ export default function AdminJobsPage() {
             </div>
           )}
 
-          {/* Pagination matching Figma */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-neutral-100">
-            <p className="text-xs text-neutral-500">
-              {result.total} {result.total === 1 ? 'opening' : 'openings'} · Page {result.page} of{' '}
-              {totalPages}
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                className="btn-pill-secondary text-xs"
-                disabled={filters.page === 1}
-                onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
-              >
-                Previous
-              </button>
-              <button
-                className="btn-pill-secondary text-xs"
-                disabled={filters.page >= totalPages}
-                onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
-              >
-                Next
-              </button>
+          {/* Scrolling Sentinel for Lazy Loading / Infinite Scroll */}
+          <div ref={sentinelRef} className="h-6" />
+
+          {/* Loading More Indicator */}
+          {loadingMore && (
+            <div className="py-4 text-center text-xs text-neutral-500 flex items-center justify-center gap-2">
+              <span className="inline-block w-3.5 h-3.5 border-2 border-neutral-300 border-t-black rounded-full animate-spin" />
+              Loading more jobs…
             </div>
-          </div>
+          )}
+
+          {/* End of list message */}
+          {!hasMore && rows.length > 0 && !loadingMore && (
+            <div className="py-4 text-center text-xs text-neutral-400">
+              All {total} openings loaded
+            </div>
+          )}
         </>
       )}
+
+      {/* Sticky Bottom Pagination & Status Bar */}
+      {(!loading || rows.length > 0) && rows.length > 0 && (
+        <PaginationBar
+          page={page}
+          totalPages={totalPages}
+          total={total}
+          loadedCount={rows.length}
+          itemLabel={total === 1 ? 'opening' : 'openings'}
+          hasMore={hasMore}
+          loading={loading}
+          loadingMore={loadingMore}
+          navigatingPage={navigatingPage}
+          pinPagination={pinPagination}
+          onTogglePin={togglePinPagination}
+          onLoadMore={() => void loadMore()}
+          onGoToPage={(p) => void goToPage(p)}
+          barRef={barRef}
+          isInsideAdmin={true}
+        />
+      )}
+
+      {/* Floating Toggle Button: shown in bottom-right corner when bar is not pinned and not currently in view */}
+      <FloatingPaginationToggle
+        show={!pinPagination && !isBarInView && (!loading || rows.length > 0)}
+        onTogglePin={togglePinPagination}
+      />
+
+      {/* Enterprise Job Maintenance Modal */}
+      <JobMaintenanceModal
+        isOpen={maintenanceOpen}
+        onClose={() => setMaintenanceOpen(false)}
+        onSuccess={() => {
+          void loadInitial();
+        }}
+      />
+
+      {/* Floating Top-Right Filter Button */}
+      <FloatingCategoriesFiltersButton
+        show={showFloatingFilterBtn}
+        activeFiltersCount={activeFiltersCount}
+        onClick={() => setFilterPopupOpen(true)}
+      />
+
+      {/* Categories & Filters Pop-up Modal */}
+      <CategoriesFiltersModal
+        isOpen={filterPopupOpen}
+        onClose={() => setFilterPopupOpen(false)}
+        onApplyAndClose={() => {
+          setFilters((prev) => ({ ...prev, search: searchInput.trim() }));
+          setFilterPopupOpen(false);
+        }}
+        title="Filter Jobs"
+        subtitle="Filter discovered openings by search, technology, domain, sector, scope, and status"
+        total={total}
+        summaryText={
+          total === 1 ? 'opening matches current filters' : 'openings match current filters'
+        }
+        hasActiveFilters={hasActiveFilters}
+        onReset={handleReset}
+        applyLabel="Filter Jobs"
+      >
+        {renderFilterForm('modal-', true)}
+      </CategoriesFiltersModal>
     </div>
   );
 }

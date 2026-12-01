@@ -134,7 +134,9 @@ export default function AdminNewCandidatePage() {
     <section className="space-y-6 max-w-5xl">
       <div>
         <p className="text-xs text-neutral-400 mb-2">
-          <Link href="/admin/candidates" className="hover:text-neutral-900 transition font-medium">← Back to Candidates</Link>
+          <Link href="/admin/candidates" className="hover:text-neutral-900 transition font-medium">
+            ← Back to Candidates
+          </Link>
         </p>
         <h1 className="text-3xl font-extrabold tracking-tight text-neutral-950 mb-1">Candidates</h1>
         <p className="text-sm text-neutral-500">Profiles used by the matching engine</p>
@@ -143,7 +145,10 @@ export default function AdminNewCandidatePage() {
       <div className="border-b border-neutral-100 pb-2"></div>
 
       {error && (
-        <div className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl" role="alert">
+        <div
+          className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl"
+          role="alert"
+        >
           {error}
         </div>
       )}
@@ -188,7 +193,9 @@ export default function AdminNewCandidatePage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-neutral-700 mb-1.5">Experience level</label>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+                Experience level
+              </label>
               <select
                 value={experienceLevel}
                 onChange={(e) => setExperienceLevel(e.target.value)}
@@ -230,7 +237,9 @@ export default function AdminNewCandidatePage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
           <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">Preferred locations</label>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              Preferred locations
+            </label>
             <input
               value={preferredLocations}
               onChange={(e) => setPreferredLocations(e.target.value)}
@@ -241,7 +250,9 @@ export default function AdminNewCandidatePage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">Excluded locations</label>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              Excluded locations
+            </label>
             <input
               value={excludedLocations}
               onChange={(e) => setExcludedLocations(e.target.value)}
@@ -252,10 +263,15 @@ export default function AdminNewCandidatePage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">Preferred work modes</label>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              Preferred work modes
+            </label>
             <div className="flex items-center gap-4 pt-1">
               {['Remote', 'Hybrid', 'On-site'].map((mode) => (
-                <label key={mode} className="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-800">
+                <label
+                  key={mode}
+                  className="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-800"
+                >
                   <input
                     type="checkbox"
                     checked={preferredWorkModes.includes(mode)}
@@ -269,7 +285,9 @@ export default function AdminNewCandidatePage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">Minimum match score</label>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              Minimum match score
+            </label>
             <input
               type="number"
               min="0"
@@ -281,7 +299,9 @@ export default function AdminNewCandidatePage() {
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">Set / reset login password</label>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              Set / reset login password
+            </label>
             <input
               type="password"
               value={newPassword}
@@ -298,7 +318,8 @@ export default function AdminNewCandidatePage() {
           <div>
             <h2 className="text-base font-bold text-neutral-900 mb-0.5">Category preferences</h2>
             <p className="text-xs text-neutral-500">
-              Sector exclusions are hard filters. Technology/domain exclusions only block jobs that explicitly match that category.
+              Sector exclusions are hard filters. Technology/domain exclusions only block jobs that
+              explicitly match that category.
             </p>
           </div>
 
@@ -315,8 +336,13 @@ export default function AdminNewCandidatePage() {
                     const isPref = preferredCategories.has(cat.name);
                     const isExcl = excludedCategories.has(cat.name);
                     return (
-                      <div key={cat.id} className="flex items-center justify-between text-xs py-1 border-b border-neutral-50">
-                        <span className="font-medium text-neutral-800 truncate mr-2">{cat.name}</span>
+                      <div
+                        key={cat.id}
+                        className="flex items-center justify-between text-xs py-1 border-b border-neutral-50"
+                      >
+                        <span className="font-medium text-neutral-800 truncate mr-2">
+                          {cat.name}
+                        </span>
                         <div className="flex items-center gap-3 flex-shrink-0">
                           <label className="flex items-center gap-1 cursor-pointer text-[11px] text-neutral-600">
                             <input
@@ -355,8 +381,13 @@ export default function AdminNewCandidatePage() {
                     const isPref = preferredCategories.has(cat.name);
                     const isExcl = excludedCategories.has(cat.name);
                     return (
-                      <div key={cat.id} className="flex items-center justify-between text-xs py-1 border-b border-neutral-50">
-                        <span className="font-medium text-neutral-800 truncate mr-2">{cat.name}</span>
+                      <div
+                        key={cat.id}
+                        className="flex items-center justify-between text-xs py-1 border-b border-neutral-50"
+                      >
+                        <span className="font-medium text-neutral-800 truncate mr-2">
+                          {cat.name}
+                        </span>
                         <div className="flex items-center gap-3 flex-shrink-0">
                           <label className="flex items-center gap-1 cursor-pointer text-[11px] text-neutral-600">
                             <input
@@ -395,8 +426,13 @@ export default function AdminNewCandidatePage() {
                     const isPref = preferredCategories.has(cat.name);
                     const isExcl = excludedCategories.has(cat.name);
                     return (
-                      <div key={cat.id} className="flex items-center justify-between text-xs py-1 border-b border-neutral-50">
-                        <span className="font-medium text-neutral-800 truncate mr-2">{cat.name}</span>
+                      <div
+                        key={cat.id}
+                        className="flex items-center justify-between text-xs py-1 border-b border-neutral-50"
+                      >
+                        <span className="font-medium text-neutral-800 truncate mr-2">
+                          {cat.name}
+                        </span>
                         <div className="flex items-center gap-3 flex-shrink-0">
                           <label className="flex items-center gap-1 cursor-pointer text-[11px] text-neutral-600">
                             <input
@@ -438,13 +474,14 @@ export default function AdminNewCandidatePage() {
         </div>
 
         <div className="pt-4 flex items-center gap-3">
-          <button type="submit" disabled={creating} className="btn-pill-primary px-6 py-2.5 text-sm">
+          <button
+            type="submit"
+            disabled={creating}
+            className="btn-pill-primary px-6 py-2.5 text-sm"
+          >
             {creating ? 'Saving…' : 'Add candidate'}
           </button>
-          <Link
-            href="/admin/candidates"
-            className="btn-pill-secondary px-6 py-2.5 text-sm"
-          >
+          <Link href="/admin/candidates" className="btn-pill-secondary px-6 py-2.5 text-sm">
             Cancel
           </Link>
         </div>

@@ -115,7 +115,10 @@ export default function AdminCategoriesPage() {
       <form onSubmit={save} className="border-b border-neutral-100 pb-8 mb-8">
         <div className="flex flex-wrap items-end gap-4 mb-4">
           <div className="w-full sm:w-96">
-            <label htmlFor="category-name-input" className="text-xs font-semibold text-neutral-500 mb-1">
+            <label
+              htmlFor="category-name-input"
+              className="text-xs font-semibold text-neutral-500 mb-1"
+            >
               Category name
             </label>
             <input
@@ -132,7 +135,10 @@ export default function AdminCategoriesPage() {
             />
           </div>
           <div className="w-full sm:w-64">
-            <label htmlFor="category-type-select" className="text-xs font-semibold text-neutral-500 mb-1">
+            <label
+              htmlFor="category-type-select"
+              className="text-xs font-semibold text-neutral-500 mb-1"
+            >
               Category type
             </label>
             <select

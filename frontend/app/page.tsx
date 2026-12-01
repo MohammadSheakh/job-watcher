@@ -21,7 +21,8 @@ export default function HomePage() {
             Job Intelligence
           </h1>
           <p className="text-base sm:text-lg text-neutral-500 max-w-2xl">
-            Autonomous career crawler, deterministic multi-dimensional candidate matching, and pipeline intelligence platform.
+            Autonomous career crawler, deterministic multi-dimensional candidate matching, and
+            pipeline intelligence platform.
           </p>
         </header>
 
@@ -37,7 +38,8 @@ export default function HomePage() {
                 Candidate Workspace
               </h2>
               <p className="text-xs sm:text-sm text-neutral-500 leading-relaxed">
-                Personalized career matching tailored to your exact tech stack, expertise level, preferred work modes, and company blacklist filters.
+                Personalized career matching tailored to your exact tech stack, expertise level,
+                preferred work modes, and company blacklist filters.
               </p>
 
               <ul className="space-y-2 pt-2 text-xs text-neutral-600">
@@ -76,7 +78,8 @@ export default function HomePage() {
                 Operations Console
               </h2>
               <p className="text-xs sm:text-sm text-neutral-500 leading-relaxed">
-                Full administrative visibility over autonomous career page crawlers, company directory curation, candidate policies, and telemetry.
+                Full administrative visibility over autonomous career page crawlers, company
+                directory curation, candidate policies, and telemetry.
               </p>
 
               <ul className="space-y-2 pt-2 text-xs text-neutral-600">
@@ -121,7 +124,9 @@ export default function HomePage() {
               <p className="text-xs text-neutral-500 mt-1">Automated Testing</p>
             </div>
             <div>
-              <p className="text-3xl font-extrabold text-neutral-950 tracking-tight">Sliding Window</p>
+              <p className="text-3xl font-extrabold text-neutral-950 tracking-tight">
+                Sliding Window
+              </p>
               <p className="text-xs text-neutral-500 mt-1">Redis Rate Limiter</p>
             </div>
             <div>

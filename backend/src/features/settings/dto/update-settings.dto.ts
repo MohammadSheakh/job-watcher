@@ -27,6 +27,9 @@ export class UpdateSettingsDto {
   @IsBoolean()
   emailEnabled!: boolean;
 
+  @IsBoolean()
+  candidateSignupEnabled!: boolean;
+
   @IsInt()
   @Min(0)
   @Max(20)

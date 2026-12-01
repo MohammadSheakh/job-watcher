@@ -2,6 +2,8 @@ export interface CompanyForCrawl {
   id: string;
   name: string;
   careerUrl: string;
+  websiteUrl?: string | null;
+  lastCheckedAt?: Date | null;
 }
 
 export interface CrawledJob {
@@ -11,6 +13,7 @@ export interface CrawledJob {
   applicationUrl: string;
   description?: string;
   sourceUrl?: string;
+  deadline?: Date | null;
 }
 
 export interface CrawlResult {
@@ -20,5 +23,7 @@ export interface CrawlResult {
   httpStatus: number;
   pageHash: string;
   noOpeningsSignal: boolean;
+  crawlerType?: string;
+  durationMs?: number;
   jobs: CrawledJob[];
 }

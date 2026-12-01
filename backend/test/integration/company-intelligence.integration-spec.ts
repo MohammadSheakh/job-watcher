@@ -353,5 +353,68 @@ describe('CompanyIntelligenceService', () => {
       expect(result.rows[0].needsManualReview).toBe(true);
       expect(result.rows[0].reviewReasons).toBe('Source note flag');
     });
+
+    it('applies crawlFailed filter and resets failure flags when careerUrl changes on update', async () => {
+      transaction.company.count.mockResolvedValue(1);
+      transaction.company.findMany.mockResolvedValue([
+        {
+          id: 'c-failed-1',
+          name: 'Failed Co',
+          website_url: 'https://failed.example',
+          careerUrl: 'https://failed.example/old-careers',
+          linkedin_url: null,
+          email: null,
+          location: null,
+          tech_stack: null,
+          active: true,
+          approval_status: 'APPROVED',
+          suggested_by_candidate_id: null,
+          submission_notes: null,
+          approved_at: null,
+          rejected_at: null,
+          recommended_action: 'MONITOR_READY',
+          crawl_failed: true,
+          crawl_failure_count: 3,
+          last_crawl_error: 'HTTP 404',
+          last_crawl_failed_at: new Date('2026-11-11T10:00:00Z'),
+          needs_manual_review: false,
+          review_reasons: null,
+          last_checked_at: null,
+          categories: [],
+        },
+      ]);
+
+      const filtered = await service.list({ page: 1, pageSize: 25, crawlFailed: true });
+      expect(transaction.company.count).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ crawl_failed: true }),
+        }),
+      );
+      expect(filtered.rows[0].crawlFailed).toBe(true);
+      expect(filtered.rows[0].crawlFailureCount).toBe(3);
+
+      transaction.company.findUnique.mockResolvedValueOnce({
+        id: 'c-failed-1',
+        careerUrl: 'https://failed.example/old-careers',
+      });
+      await service.update('c-failed-1', {
+        name: 'Failed Co',
+        careerUrl: 'https://failed.example/new-careers',
+        active: true,
+        categories: ['TypeScript'],
+      });
+
+      expect(transaction.company.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            careerUrl: 'https://failed.example/new-careers',
+            crawl_failed: false,
+            crawl_failure_count: 0,
+            last_crawl_error: null,
+            last_crawl_failed_at: null,
+          }),
+        }),
+      );
+    });
   });
 });

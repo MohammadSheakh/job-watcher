@@ -144,17 +144,24 @@ export function SearchUsage() {
     <section aria-labelledby="search-usage-heading" className="space-y-4">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <p className="text-[11px] uppercase tracking-wider font-bold text-neutral-400 mb-0.5">On-demand refresh</p>
-          <h2 id="search-usage-heading" className="text-xl font-bold tracking-tight text-neutral-950 mb-1">
+          <p className="text-[11px] uppercase tracking-wider font-bold text-neutral-400 mb-0.5">
+            On-demand refresh
+          </p>
+          <h2
+            id="search-usage-heading"
+            className="text-xl font-bold tracking-tight text-neutral-950 mb-1"
+          >
             Quick job search
           </h2>
           <p className="text-xs text-neutral-500 max-w-xl">
-            The scheduled crawler runs once per day. Quick Search checks up to 8 relevant companies now, then refreshes your matches.
+            The scheduled crawler runs once per day. Quick Search checks up to 8 relevant companies
+            now, then refreshes your matches.
           </p>
           {usage && (
             <div className="text-[11px] text-neutral-400 mt-1 space-y-0.5">
               <p>
-                {usage.remaining} standard/total searches remaining today · {usage.aiRemaining} AI search remaining
+                {usage.remaining} standard/total searches remaining today · {usage.aiRemaining} AI
+                search remaining
               </p>
               {!usage.aiAvailable && (
                 <p>AI-assisted search is unavailable until AI is enabled and configured.</p>
@@ -194,7 +201,10 @@ export function SearchUsage() {
       )}
 
       {error && (
-        <div role="alert" className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between">
+        <div
+          role="alert"
+          className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between"
+        >
           <p>{error}</p>
           <button
             type="button"
@@ -208,7 +218,10 @@ export function SearchUsage() {
 
       {runOutcome && (
         <div className="mt-4 pt-4 border-t border-neutral-100 space-y-3">
-          <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2" role="status">
+          <p
+            className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2"
+            role="status"
+          >
             {runOutcome.summary}
           </p>
 

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@app/database';
 import type { Prisma } from '@prisma/client';
 import { hashLegacyScrypt, verifyLegacyScrypt } from './password.service.js';
@@ -11,13 +11,38 @@ export interface CandidatePrincipal {
   tokenVersion?: number;
 }
 
+export type GoogleAuthOutcome =
+  | { status: 'AUTHENTICATED'; candidate: CandidatePrincipal }
+  | { status: 'PENDING_APPROVAL'; candidateId: bigint; email: string }
+  | { status: 'REJECTED'; email: string }
+  | { status: 'INACTIVE'; email: string }
+  | { status: 'REGISTRATION_DISABLED' }
+  | { status: 'REGISTERED_PENDING_APPROVAL'; candidateId: bigint; email: string }
+  | { status: 'SUB_MISMATCH'; email: string };
+
 /**
- * Authenticates existing active candidates using legacy-compatible scrypt hashes; it does not
- * register accounts. Supports token version revocation.
+ * Authenticates existing candidates using legacy-compatible scrypt hashes,
+ * handles Google OAuth logins and self-registration with admin approval workflow.
+ * Supports token version revocation.
  */
 @Injectable()
 export class CandidateAuthenticationService {
+  private readonly logger = new Logger(CandidateAuthenticationService.name);
+
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Fast check for candidate Google sign-up feature enablement.
+   * Defaults to true if the setting has not been explicitly toggled.
+   */
+  async isCandidateSignupEnabled(): Promise<boolean> {
+    const setting = await this.prisma.setting.findUnique({
+      where: { key: 'candidate_signup_enabled' },
+      select: { value: true },
+    });
+    if (!setting) return true;
+    return setting.value.trim().toLowerCase() === 'true';
+  }
 
   /**
    * Look up an active candidate case-insensitively and return only the principal when the password
@@ -96,65 +121,173 @@ export class CandidateAuthenticationService {
   }
 
   /**
-   * Find an active candidate bound to the verified Google account, or bind an existing active
-   * candidate matching the email. Rejects binding if email is unbound to any candidate or if
-   * candidate is already bound to a different Google sub.
+   * Enterprise-grade Google OAuth handler inspired by ferio-nest-prisma:
+   * 1. Looks up candidate by linked google_sub in CandidateAuth
+   * 2. If not found by google_sub, looks up candidate by case-insensitive email
+   * 3. If candidate exists:
+   *    - Rejects if linked to a conflicting Google sub
+   *    - Rejects if approval_status is PENDING or REJECTED, or active is false
+   *    - Links Google sub if not already bound and returns authenticated principal
+   * 4. If candidate does not exist:
+   *    - Checks if candidate sign-up feature is enabled via SettingsService
+   *    - If disabled: returns REGISTRATION_DISABLED
+   *    - If enabled: creates candidate with approval_status = 'PENDING', active = false
+   *      and candidateAuth record in a single atomic transaction
+   *    - Returns REGISTERED_PENDING_APPROVAL
    */
-  async findOrBindGoogleCandidate(input: {
+  async handleGoogleAuthentication(input: {
     email: string;
     sub: string;
-  }): Promise<CandidatePrincipal | null> {
+    name?: string;
+  }): Promise<GoogleAuthOutcome> {
+    const normalizedEmail = input.email.trim().toLowerCase();
+
+    // 1. Look up candidate by linked Google sub first
     const existingBound = await this.prisma.candidateAuth.findUnique({
       where: { google_sub: input.sub },
       include: { candidate: true },
     });
 
     if (existingBound) {
-      if (!existingBound.candidate.active) return null;
+      const candidate = existingBound.candidate;
+      if (candidate.approval_status === 'PENDING') {
+        this.logger.warn(`Candidate ${candidate.id} login blocked: PENDING_APPROVAL`);
+        return { status: 'PENDING_APPROVAL', candidateId: candidate.id, email: candidate.email };
+      }
+      if (candidate.approval_status === 'REJECTED') {
+        this.logger.warn(`Candidate ${candidate.id} login blocked: REJECTED`);
+        return { status: 'REJECTED', email: candidate.email };
+      }
+      if (!candidate.active) {
+        this.logger.warn(`Candidate ${candidate.id} login blocked: INACTIVE`);
+        return { status: 'INACTIVE', email: candidate.email };
+      }
+
       return {
-        id: existingBound.candidate.id,
-        name: existingBound.candidate.name,
-        email: existingBound.candidate.email,
-        mustChangePassword: existingBound.mustChangePassword,
-        tokenVersion: existingBound.token_version,
+        status: 'AUTHENTICATED',
+        candidate: {
+          id: candidate.id,
+          name: candidate.name,
+          email: candidate.email,
+          mustChangePassword: existingBound.mustChangePassword,
+          tokenVersion: existingBound.token_version,
+        },
       };
     }
 
-    const candidate = await this.prisma.candidate.findFirst({
-      where: {
-        email: { equals: input.email.trim(), mode: 'insensitive' },
-        active: true,
-      },
+    // 2. Look up candidate by case-insensitive email
+    const candidateByEmail = await this.prisma.candidate.findFirst({
+      where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
       include: { auth: true },
     });
 
-    if (!candidate) return null;
+    if (candidateByEmail) {
+      if (candidateByEmail.auth?.google_sub && candidateByEmail.auth.google_sub !== input.sub) {
+        this.logger.warn(`Candidate ${candidateByEmail.id} Google sub mismatch`);
+        return { status: 'SUB_MISMATCH', email: candidateByEmail.email };
+      }
 
-    if (candidate.auth?.google_sub && candidate.auth.google_sub !== input.sub) {
-      return null;
+      if (candidateByEmail.approval_status === 'PENDING') {
+        this.logger.warn(`Candidate ${candidateByEmail.id} login blocked: PENDING_APPROVAL`);
+        return {
+          status: 'PENDING_APPROVAL',
+          candidateId: candidateByEmail.id,
+          email: candidateByEmail.email,
+        };
+      }
+      if (candidateByEmail.approval_status === 'REJECTED') {
+        this.logger.warn(`Candidate ${candidateByEmail.id} login blocked: REJECTED`);
+        return { status: 'REJECTED', email: candidateByEmail.email };
+      }
+      if (!candidateByEmail.active) {
+        this.logger.warn(`Candidate ${candidateByEmail.id} login blocked: INACTIVE`);
+        return { status: 'INACTIVE', email: candidateByEmail.email };
+      }
+
+      // Candidate is approved and active: bind Google identity if not already bound
+      const updatedAuth = await this.prisma.candidateAuth.upsert({
+        where: { candidateId: candidateByEmail.id },
+        create: {
+          candidateId: candidateByEmail.id,
+          google_sub: input.sub,
+          google_email: normalizedEmail,
+          mustChangePassword: candidateByEmail.auth?.mustChangePassword ?? false,
+        },
+        update: {
+          google_sub: input.sub,
+          google_email: normalizedEmail,
+          updated_at: new Date(),
+        },
+      });
+
+      return {
+        status: 'AUTHENTICATED',
+        candidate: {
+          id: candidateByEmail.id,
+          name: candidateByEmail.name,
+          email: candidateByEmail.email,
+          mustChangePassword: updatedAuth.mustChangePassword,
+          tokenVersion: updatedAuth.token_version,
+        },
+      };
     }
 
-    const updatedAuth = await this.prisma.candidateAuth.upsert({
-      where: { candidateId: candidate.id },
-      create: {
-        candidateId: candidate.id,
-        google_sub: input.sub,
-        google_email: input.email.toLowerCase().trim(),
-        mustChangePassword: candidate.auth?.mustChangePassword ?? false,
-      },
-      update: {
-        google_sub: input.sub,
-        google_email: input.email.toLowerCase().trim(),
-        updated_at: new Date(),
-      },
+    // 3. Candidate does not exist -> Self-registration via Google
+    const isSignupEnabled = await this.isCandidateSignupEnabled();
+    if (!isSignupEnabled) {
+      this.logger.warn(`Candidate registration rejected for ${normalizedEmail}: SIGNUP_DISABLED`);
+      return { status: 'REGISTRATION_DISABLED' };
+    }
+
+    const name = input.name?.trim() || normalizedEmail.split('@')[0];
+    const newCandidate = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.candidate.create({
+        data: {
+          name,
+          email: normalizedEmail,
+          approval_status: 'PENDING',
+          active: false,
+          minimum_match_score: 70,
+        },
+        select: { id: true, email: true },
+      });
+
+      await tx.candidateAuth.create({
+        data: {
+          candidateId: created.id,
+          google_sub: input.sub,
+          google_email: normalizedEmail,
+          mustChangePassword: false,
+          token_version: 1,
+        },
+      });
+
+      return created;
     });
 
+    this.logger.log(
+      `New candidate registered via Google: ${newCandidate.email} (id: ${newCandidate.id}), pending approval`,
+    );
     return {
-      id: candidate.id,
-      name: candidate.name,
-      email: candidate.email,
-      mustChangePassword: updatedAuth.mustChangePassword,
-      tokenVersion: updatedAuth.token_version,
+      status: 'REGISTERED_PENDING_APPROVAL',
+      candidateId: newCandidate.id,
+      email: newCandidate.email,
     };
+  }
+
+  /**
+   * Find an active candidate bound to the verified Google account, or bind an existing active
+   * candidate matching the email. Kept for backward compatibility.
+   */
+  async findOrBindGoogleCandidate(input: {
+    email: string;
+    sub: string;
+    name?: string;
+  }): Promise<CandidatePrincipal | null> {
+    const outcome = await this.handleGoogleAuthentication(input);
+    if (outcome.status === 'AUTHENTICATED') {
+      return outcome.candidate;
+    }
+    return null;
   }
 }

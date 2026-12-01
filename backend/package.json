@@ -26,6 +26,7 @@
     "prisma:migrate:status": "pnpm prisma migrate status --schema prisma/schema.prisma",
     "prisma:migrate:deploy": "pnpm run prisma:migrations:check && pnpm prisma migrate deploy --schema prisma/schema.prisma",
     "crawl:daily": "node dist/src/commands/crawl-daily.js",
+    "crawl-with-failed": "node dist/src/commands/crawl-daily.js --with-failed",
     "notify:daily": "node dist/src/commands/notify-daily.js",
     "jobs:cleanup-stale": "node dist/src/commands/cleanup-stale-jobs.js",
     "prisma:migrations:check": "node prisma/scripts/check-migrations.mjs",

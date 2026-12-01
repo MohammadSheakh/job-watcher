@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AdminBasicAuthGuard } from '../../authentication/guards/admin-basic-auth.guard.js';
 import { SaveCandidateDto } from '../dto/save-candidate.dto.js';
 import { AdminCandidatesService } from '../services/admin-candidates.service.js';
@@ -12,10 +12,13 @@ import { AdminCandidatesService } from '../services/admin-candidates.service.js'
 export class AdminCandidatesController {
   constructor(private readonly candidates: AdminCandidatesService) {}
 
-  /** Return safe administrator account summaries. */
+  /** Return safe administrator account summaries with optional status filtering. */
   @Get()
-  list() {
-    return this.candidates.list();
+  list(
+    @Query('status')
+    status?: string,
+  ) {
+    return this.candidates.list(status);
   }
 
   /** Resolve one account using the service’s bigint validation and not-found handling. */
@@ -34,6 +37,24 @@ export class AdminCandidatesController {
     input: SaveCandidateDto,
   ) {
     return this.candidates.create(input);
+  }
+
+  /** Approve a pending candidate registration and trigger notification email. */
+  @Post(':id/approve')
+  approve(
+    @Param('id')
+    id: string,
+  ) {
+    return this.candidates.approve(id);
+  }
+
+  /** Reject a pending or active candidate account and invalidate sessions. */
+  @Post(':id/reject')
+  reject(
+    @Param('id')
+    id: string,
+  ) {
+    return this.candidates.reject(id);
   }
 
   /** Update a profile and optional password reset through the same transactional service. */

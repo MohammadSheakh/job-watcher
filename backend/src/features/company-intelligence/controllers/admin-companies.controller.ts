@@ -26,6 +26,18 @@ export class AdminCompaniesController {
     return this.linkedInEnricher.getPendingCount();
   }
 
+  /** Return count of company submissions awaiting administrator approval. */
+  @Get('pending-approval/count')
+  getPendingApprovalCount() {
+    return this.companies.getPendingApprovalCount();
+  }
+
+  /** Return count of active MONITOR_READY companies currently skipped due to crawl failures. */
+  @Get('crawl-failed/count')
+  getCrawlFailedCount() {
+    return this.companies.getCrawlFailedCount();
+  }
+
   /** Run batch LinkedIn enrichment on companies pending website/career discovery. */
   @Post('enrich-linkedin')
   batchEnrichLinkedIn(
@@ -83,6 +95,15 @@ export class AdminCompaniesController {
     return this.companies.completeReview(id);
   }
 
+  /** Clear crawl failure state so the company participates in normal daily crawls again. */
+  @Post(':id/reset-crawl-failure')
+  resetCrawlFailure(
+    @Param('id')
+    id: string,
+  ) {
+    return this.companies.resetCrawlFailure(id);
+  }
+
   /**
    * Controlled enrichment: inspects website for career page without bypassing LinkedIn anti-bot
    * controls.
@@ -106,6 +127,30 @@ export class AdminCompaniesController {
     id: string,
   ) {
     return this.linkedInEnricher.enrichSingleCompany(id);
+  }
+
+  /**
+   * Approve a pending company suggestion. Activates the company and sets it live in the catalog.
+   */
+  @Post(':id/approve')
+  approve(
+    @Param('id')
+    id: string,
+  ) {
+    return this.companies.approve(id);
+  }
+
+  /**
+   * Reject a pending company suggestion.
+   */
+  @Post(':id/reject')
+  reject(
+    @Param('id')
+    id: string,
+    @Body('reason')
+    reason?: string,
+  ) {
+    return this.companies.reject(id, reason);
   }
 
   /**

@@ -222,4 +222,158 @@ describe('Pure domain career page parser (career-page.parser.ts)', () => {
 
     expect(() => parseCareerPage(companyId, page)).toThrow(/2 MiB parsing limit/);
   });
+
+  it('rejects navbar, mega-menu, footer, social, product, and non-job links while keeping real jobs', () => {
+    const html = `
+      <html>
+        <body>
+          <header class="site-header">
+            <nav>
+              <a href="/">Home</a>
+              <div class="mega-menu">
+                <strong>Point of Sales (Pos)</strong>
+                <strong>Accounting / Finance Management System</strong>
+                <a href="/web/login">Login</a>
+                <a href="/shop/cart">Cart</a>
+                <a href="/about-us">About Us</a>
+                <a href="/contact-us">Contact Us</a>
+                <a href="/cdn-cgi/l/email-protection">Email</a>
+                <a href="/jobs">Jobs</a>
+                <a href="/bn_IN/jobs">Jobs BN</a>
+                <a href="/directors-report">Directors Report</a>
+              </div>
+            </nav>
+          </header>
+          <main>
+            <section class="products">
+              <div class="product-card">
+                <h3>Blocks Language Manager</h3>
+                <p>Experience seamless localization.</p>
+                <a href="/uilm">Learn more</a>
+              </div>
+              <div class="support-links">
+                <a href="https://orchestrators.genesys.com/support">Product support</a>
+                <a href="https://developer.genesys.cloud/">Developer center</a>
+                <a href="/meeting">Talk to sales</a>
+              </div>
+            </section>
+            <section class="openings">
+              <h2>Current Openings</h2>
+              <div class="job-item">
+                <a href="/jobs/detail/asst-manager-pcba-475">Asst. Manager (PCBA)</a>
+                <span class="location">Dhaka 1205, Bangladesh</span>
+              </div>
+              <a class="job-card" href="/job-postings/specialist-credit-collection-business-acquisition">
+                <h3>Specialist-Credit Collection &amp; Business Acquisition</h3>
+                <span>Application deadline: November 25, 2026</span>
+                <span>Business Development</span>
+              </a>
+            </section>
+          </main>
+          <footer>
+            <address>Dhaka 429-432, Tejgaon I/A</address>
+            <a href="https://www.facebook.com/ExampleCo">Facebook</a>
+            <a href="https://www.linkedin.com/company/example-co">LinkedIn</a>
+            <a href="https://partner.example.org/">Partner Site</a>
+            <a href="/policy">Privacy Policy</a>
+          </footer>
+        </body>
+      </html>
+    `;
+
+    const result = parseCareerPage(companyId, {
+      requestedUrl: 'https://www.example.com/jobs',
+      finalUrl: 'https://www.example.com/jobs',
+      httpStatus: 200,
+      html,
+    });
+
+    expect(result.jobs).toHaveLength(2);
+    expect(result.jobs.map((j) => j.title)).toEqual([
+      'Asst. Manager (PCBA)',
+      'Specialist-Credit Collection & Business Acquisition',
+    ]);
+    expect(result.jobs[0].applicationUrl).toBe(
+      'https://www.example.com/jobs/detail/asst-manager-pcba-475',
+    );
+    expect(result.jobs[1].applicationUrl).toBe(
+      'https://www.example.com/job-postings/specialist-credit-collection-business-acquisition',
+    );
+    expect(result.jobs[1].deadline).toBeInstanceOf(Date);
+    expect(result.jobs[1].deadline?.getUTCFullYear()).toBe(2026);
+    expect(result.jobs[1].deadline?.getUTCMonth()).toBe(10);
+  });
+
+  it('deduplicates same job across Schema.org, www/non-www, UTM params, and query order', () => {
+    const html = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+          {
+            "@context": "https://schema.org",
+            "@type": "JobPosting",
+            "title": "Senior Backend Engineer",
+            "url": "https://www.example.com/jobs/senior-backend?b=2&a=1&utm_source=web"
+          }
+          </script>
+        </head>
+        <body>
+          <section>
+            <h2>Open Positions</h2>
+            <div class="job-card">
+              <h3>Senior Backend Engineer</h3>
+              <span class="location">Dhaka</span>
+              <a href="https://example.com/jobs/senior-backend?a=1&b=2&fbclid=xyz">Apply Now</a>
+            </div>
+            <div class="job-card">
+              <h3>Senior Backend Engineer</h3>
+              <p>Deadline: 2026-12-31</p>
+            </div>
+          </section>
+        </body>
+      </html>
+    `;
+
+    const result = parseCareerPage(companyId, {
+      requestedUrl,
+      finalUrl,
+      httpStatus: 200,
+      html,
+    });
+
+    expect(result.jobs).toHaveLength(1);
+    expect(result.jobs[0].title).toBe('Senior Backend Engineer');
+    expect(result.jobs[0].location).toBe('Dhaka');
+    expect(result.jobs[0].deadline).toBeInstanceOf(Date);
+  });
+
+  it('pairs flat sibling headings and Apply links accurately without stealing the first heading', () => {
+    const html = `
+      <html>
+        <body>
+          <h2>Frontend Specialist</h2>
+          <a href="/jobs/fe">Apply</a>
+          <h2>Backend Architect</h2>
+          <a href="/jobs/be">Apply</a>
+        </body>
+      </html>
+    `;
+
+    const result = parseCareerPage(companyId, {
+      requestedUrl,
+      finalUrl,
+      httpStatus: 200,
+      html,
+    });
+
+    expect(result.jobs).toHaveLength(2);
+    expect(result.jobs[0]).toMatchObject({
+      title: 'Frontend Specialist',
+      applicationUrl: 'https://example.com/jobs/fe',
+    });
+    expect(result.jobs[1]).toMatchObject({
+      title: 'Backend Architect',
+      applicationUrl: 'https://example.com/jobs/be',
+    });
+  });
 });

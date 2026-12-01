@@ -69,4 +69,3 @@ export function isSpaShell(html: string): boolean {
     return false;
   }
 }
-

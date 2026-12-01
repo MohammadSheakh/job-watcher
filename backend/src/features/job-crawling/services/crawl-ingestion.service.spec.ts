@@ -32,6 +32,7 @@ describe('CrawlIngestionService (Reconciliation Sweep & Ingestion)', () => {
     job: {
       findMany: jest.fn(),
       upsert: jest.fn(),
+      update: jest.fn(),
       updateMany: jest.fn(),
     },
     category: {
@@ -174,5 +175,66 @@ describe('CrawlIngestionService (Reconciliation Sweep & Ingestion)', () => {
     expect(result.noOpeningsSignal).toBe(true);
     expect(result.jobsFound).toBe(0);
     expect(result.jobsClosed).toBeGreaterThanOrEqual(1);
+  });
+
+  it('updates existing job in place instead of duplicating when location or www/title drifts on same posting URL', async () => {
+    mockTx.company.findUnique.mockResolvedValue({
+      id: companyId,
+      active: true,
+      recommended_action: 'MONITOR_READY',
+      last_checked_at: null,
+      website_url: 'https://example.com',
+      careerUrl: 'https://example.com/careers',
+    });
+    mockTx.company.update.mockResolvedValue({ id: companyId });
+    mockTx.job.findMany.mockResolvedValue([
+      {
+        id: 500n,
+        jobHash: 'old-hash-without-location',
+        title: 'Senior Backend Engineer',
+        location: null,
+        application_url: 'https://www.example.com/jobs/senior-backend-42',
+        description: null,
+        application_deadline: null,
+        status: 'OPEN',
+      },
+    ]);
+    mockTx.job.update.mockClear();
+    mockTx.job.upsert.mockClear();
+    mockTx.job.update.mockResolvedValue({ id: 500n });
+    mockTx.crawlLog.create.mockResolvedValue({ id: 4n });
+
+    const page: CareerPage = {
+      requestedUrl: 'https://example.com/careers',
+      finalUrl: 'https://example.com/careers',
+      httpStatus: 200,
+      html: `
+        <html>
+          <body>
+            <div class="job-card">
+              <a href="https://example.com/jobs/senior-backend-42">Senior Backend Engineer (Node.js)</a>
+              <span class="location">Dhaka</span>
+              <p>Deadline: 2026-12-31</p>
+            </div>
+          </body>
+        </html>
+      `,
+    };
+
+    const result = await service.ingest(companyId, page);
+
+    expect(result.jobsFound).toBe(1);
+    expect(result.jobsCreated).toBe(0);
+    expect(result.jobsUpdated).toBe(1);
+    expect(mockTx.job.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 500n },
+        data: expect.objectContaining({
+          title: 'Senior Backend Engineer (Node.js)',
+          location: 'Dhaka',
+        }),
+      }),
+    );
+    expect(mockTx.job.upsert).not.toHaveBeenCalled();
   });
 });

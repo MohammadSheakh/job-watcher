@@ -72,6 +72,10 @@ export class UpdateCompanyDto {
   @IsBoolean()
   active!: boolean;
 
+  @IsOptional()
+  @IsIn(['APPROVED', 'PENDING', 'REJECTED'])
+  approvalStatus?: 'APPROVED' | 'PENDING' | 'REJECTED';
+
   @IsArray()
   @IsString({ each: true })
   @MaxLength(120, { each: true })

@@ -131,4 +131,3 @@ describe('AtsClientService', () => {
     expect(jobs[0].description).toBe('Designing music experiences.');
   });
 });
-

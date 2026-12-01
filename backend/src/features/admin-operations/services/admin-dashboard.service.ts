@@ -10,6 +10,7 @@ export interface AdminDashboardStats {
   jobs: number;
   openJobs: number;
   candidates: number;
+  pendingCandidates: number;
   notifications: number;
   crawlFailures24h: number;
 }
@@ -45,6 +46,7 @@ export class AdminDashboardService {
       jobs,
       openJobs,
       candidates,
+      pendingCandidates,
       notifications,
       crawlFailures24h,
       recentLogs,
@@ -61,6 +63,7 @@ export class AdminDashboardService {
       this.prisma.job.count(),
       this.prisma.job.count({ where: { status: 'OPEN' } }),
       this.prisma.candidate.count({ where: { active: true } }),
+      this.prisma.candidate.count({ where: { approval_status: 'PENDING' } }),
       this.prisma.notification.count(),
       this.prisma.crawlLog.count({
         where: { success: false, checked_at: { gte: oneDayAgo } },
@@ -80,6 +83,7 @@ export class AdminDashboardService {
         jobs,
         openJobs,
         candidates,
+        pendingCandidates,
         notifications,
         crawlFailures24h,
       },

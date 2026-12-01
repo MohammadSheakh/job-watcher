@@ -191,19 +191,146 @@ describe('CandidateJobsService', () => {
     expect(result.rows[0].isMatch).toBe(true);
   });
 
-  it('returns category job counts from raw SQL aggregation', async () => {
+  it('returns category job counts scoped to all, job, and company while excluding candidate blacklisted companies', async () => {
+    prismaMock.candidate.findFirst.mockResolvedValue({ id: 1n });
     prismaMock.$queryRaw.mockResolvedValue([
       { id: 10n, name: 'Node.js', type: 'technology', job_count: 15 },
       { id: 11n, name: 'React', type: 'technology', job_count: 12 },
       { id: 20n, name: 'Fintech', type: 'domain', job_count: 8 },
     ]);
 
-    const counts = await service.getCategoryJobCounts();
-
-    expect(counts).toEqual([
+    const countsAll = await service.getCategoryJobCounts(1n);
+    expect(countsAll).toEqual([
       { id: '10', name: 'Node.js', type: 'technology', jobCount: 15 },
       { id: '11', name: 'React', type: 'technology', jobCount: 12 },
       { id: '20', name: 'Fintech', type: 'domain', jobCount: 8 },
     ]);
+    const allSql = prismaMock.$queryRaw.mock.calls[0][0] as {
+      strings: readonly string[];
+      values: unknown[];
+    };
+    const allSqlText = allSql.strings.join('?');
+    expect(allSqlText).toContain('FROM job_categories jc');
+    expect(allSqlText).toContain('FROM company_categories cc');
+    expect(allSqlText).toContain('candidate_company_state');
+    expect(allSql.values).toEqual(['OPEN', 1n]);
+
+    prismaMock.$queryRaw.mockResolvedValueOnce([
+      { id: 30n, name: 'Networking', type: 'domain', job_count: 1 },
+      { id: 31n, name: 'Django', type: 'technology', job_count: 0 },
+    ]);
+    const countsJob = await service.getCategoryJobCounts(1n, {
+      categoryScope: 'job',
+      status: 'OPEN',
+    });
+    expect(countsJob).toEqual([
+      { id: '30', name: 'Networking', type: 'domain', jobCount: 1 },
+      { id: '31', name: 'Django', type: 'technology', jobCount: 0 },
+    ]);
+    const jobSql = prismaMock.$queryRaw.mock.calls[1][0] as {
+      strings: readonly string[];
+      values: unknown[];
+    };
+    const jobSqlText = jobSql.strings.join('?');
+    expect(jobSqlText).toContain('FROM job_categories jc');
+    expect(jobSqlText).not.toContain('FROM company_categories cc');
+    expect(jobSql.values).toEqual(['OPEN', 1n]);
+
+    prismaMock.$queryRaw.mockResolvedValueOnce([
+      { id: 31n, name: 'Django', type: 'technology', job_count: 4 },
+      { id: 30n, name: 'Networking', type: 'domain', job_count: 0 },
+    ]);
+    const countsCompany = await service.getCategoryJobCounts(1n, {
+      categoryScope: 'company',
+      status: 'CLOSED',
+    });
+    expect(countsCompany).toEqual([
+      { id: '31', name: 'Django', type: 'technology', jobCount: 4 },
+      { id: '30', name: 'Networking', type: 'domain', jobCount: 0 },
+    ]);
+    const companySql = prismaMock.$queryRaw.mock.calls[2][0] as {
+      strings: readonly string[];
+      values: unknown[];
+    };
+    const companySqlText = companySql.strings.join('?');
+    expect(companySqlText).toContain('FROM company_categories cc');
+    expect(companySqlText).not.toContain('FROM job_categories jc');
+    expect(companySql.values).toEqual(['CLOSED', 1n]);
+  });
+
+  it('throws NotFoundException in getCategoryJobCounts if candidate does not exist', async () => {
+    prismaMock.candidate.findFirst.mockResolvedValue(null);
+    await expect(service.getCategoryJobCounts(999n, { categoryScope: 'job' })).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(prismaMock.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('applies job-only vs company-only categoryScope filters to job list queries', async () => {
+    prismaMock.candidate.findFirst.mockResolvedValue({
+      id: 1n,
+      expertise: 'Backend',
+      skills: 'Django',
+      experience_level: 'Mid',
+      minimum_match_score: 50,
+      active: true,
+    });
+    prismaMock.job.findMany.mockResolvedValue([]);
+
+    await service.list(1n, {
+      page: 1,
+      pageSize: 25,
+      categoryScope: 'job',
+      domain: 'Networking',
+    });
+
+    expect(prismaMock.job.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: {
+          AND: expect.arrayContaining([
+            {
+              categories: {
+                some: {
+                  category: {
+                    name: { equals: 'Networking', mode: 'insensitive' },
+                    type: { equals: 'domain', mode: 'insensitive' },
+                  },
+                },
+              },
+            },
+          ]),
+        },
+      }),
+    );
+
+    await service.list(1n, {
+      page: 1,
+      pageSize: 25,
+      categoryScope: 'company',
+      technology: 'Django',
+    });
+
+    expect(prismaMock.job.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          AND: expect.arrayContaining([
+            {
+              company: {
+                categories: {
+                  some: {
+                    category: {
+                      name: { equals: 'Django', mode: 'insensitive' },
+                      type: { equals: 'technology', mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+            },
+          ]),
+        },
+      }),
+    );
   });
 });

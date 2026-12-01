@@ -30,6 +30,8 @@ services:
       CANDIDATE_SESSION_SECRET: ${CANDIDATE_SESSION_SECRET:-local-development-session-secret-2026-change-before-production}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      API_BASE_URL: ${API_BASE_URL:-https://adminjob.sheakh.qzz.io/api/v1}
+      GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-https://adminjob.sheakh.qzz.io/api/v1/candidate-auth/google/callback}
       TZ: Asia/Dhaka
     depends_on:
       redis:

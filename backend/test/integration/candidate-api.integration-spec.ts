@@ -17,6 +17,8 @@ const prisma = {
   candidateAuth: { upsert: jest.fn() },
   category: { findMany: jest.fn() },
   company: { count: jest.fn(), findMany: jest.fn() },
+  job: { findMany: jest.fn() },
+  $queryRaw: jest.fn(),
   $transaction: jest.fn(),
 };
 
@@ -226,6 +228,37 @@ describe('Candidate and admin HTTP integration (mock database)', () => {
     await request(app.getHttpServer())
       .get('/api/v1/admin/companies?pageSize=10000')
       .auth('test-admin', 'test-admin-password')
+      .expect(400);
+  });
+
+  it('returns scoped category counts for authenticated candidates and validates query params', async () => {
+    candidate.auth.mustChangePassword = false;
+    const { cookie } = await login();
+
+    prisma.$queryRaw.mockResolvedValueOnce([
+      { id: 7n, name: 'Networking', type: 'domain', job_count: 3 },
+    ]);
+    await request(app.getHttpServer())
+      .get('/api/v1/candidate/jobs/categories?categoryScope=job&status=OPEN')
+      .set('Cookie', cookie)
+      .expect(200, [{ id: '7', name: 'Networking', type: 'domain', jobCount: 3 }]);
+
+    prisma.$queryRaw.mockResolvedValueOnce([
+      { id: 9n, name: 'Django', type: 'technology', job_count: 5 },
+    ]);
+    await request(app.getHttpServer())
+      .get('/api/v1/candidate/jobs/categories?categoryScope=company')
+      .set('Cookie', cookie)
+      .expect(200, [{ id: '9', name: 'Django', type: 'technology', jobCount: 5 }]);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/candidate/jobs/categories?categoryScope=invalid')
+      .set('Cookie', cookie)
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .get('/api/v1/candidate/jobs/categories?unexpected=true')
+      .set('Cookie', cookie)
       .expect(400);
   });
 });

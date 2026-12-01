@@ -31,6 +31,17 @@ export default function AdminCompanyPage() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
+  // Candidate recommendation approval state
+  const [approving, setApproving] = useState(false);
+  const [approvalMsg, setApprovalMsg] = useState('');
+  const [rejectModalOpen, setRejectModalOpen] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+
+  // Crawl failure reset state
+  const [resettingCrawlFailure, setResettingCrawlFailure] = useState(false);
+  const [crawlResetMsg, setCrawlResetMsg] = useState('');
+
   useEffect(() => {
     const controller = new AbortController();
     setCompany(null);
@@ -79,6 +90,7 @@ export default function AdminCompanyPage() {
           notes: text('notes') || undefined,
           recommendedAction: text('recommendedAction') || undefined,
           statusResearchHint: text('statusResearchHint') || undefined,
+          approvalStatus: text('approvalStatus') || undefined,
           active: form.has('active'),
           categories: form.getAll('categories').map(String),
         }),
@@ -90,6 +102,47 @@ export default function AdminCompanyPage() {
       setError(reason instanceof Error ? reason.message : 'Company could not be saved.');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function approveCompany() {
+    setApproving(true);
+    setError('');
+    setApprovalMsg('');
+    try {
+      await api(`/admin/companies/${encodeURIComponent(id)}/approve`, {
+        method: 'POST',
+      });
+      const refreshed = await api<CompanyDetail>(`/admin/companies/${encodeURIComponent(id)}`);
+      setCompany(refreshed);
+      setApprovalMsg(
+        'Company approved! It is now active, publicly listed in the catalog, and queued for crawling.',
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Company approval failed.');
+    } finally {
+      setApproving(false);
+    }
+  }
+
+  async function rejectCompany() {
+    setRejecting(true);
+    setError('');
+    try {
+      await api(`/admin/companies/${encodeURIComponent(id)}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: rejectReason.trim() || undefined }),
+      });
+      const refreshed = await api<CompanyDetail>(`/admin/companies/${encodeURIComponent(id)}`);
+      setCompany(refreshed);
+      setRejectModalOpen(false);
+      setApprovalMsg(
+        'Company recommendation declined. It remains inactive and hidden from the public catalog.',
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Failed to decline recommendation.');
+    } finally {
+      setRejecting(false);
     }
   }
 
@@ -173,12 +226,34 @@ export default function AdminCompanyPage() {
           `LinkedIn enrichment successful: Extracted website "${res.websiteUrl}"${res.careerUrl ? ` and discovered career page "${res.careerUrl}"` : ''} (action: ${refreshed.recommendedAction}).`,
         );
       } else {
-        setError(`LinkedIn enrichment was not able to find website: ${res.error || 'No official website link identified'}`);
+        setError(
+          `LinkedIn enrichment was not able to find website: ${res.error || 'No official website link identified'}`,
+        );
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'LinkedIn enrichment failed.');
     } finally {
       setEnriching(false);
+    }
+  }
+
+  async function resetCrawlFailure() {
+    setResettingCrawlFailure(true);
+    setError('');
+    setCrawlResetMsg('');
+    try {
+      await api(`/admin/companies/${encodeURIComponent(id)}/reset-crawl-failure`, {
+        method: 'POST',
+      });
+      const refreshed = await api<CompanyDetail>(`/admin/companies/${encodeURIComponent(id)}`);
+      setCompany(refreshed);
+      setCrawlResetMsg(
+        'Crawl failure cleared. This company will be included in the next pnpm run crawl:daily sweep.',
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Failed to reset crawl failure.');
+    } finally {
+      setResettingCrawlFailure(false);
     }
   }
 
@@ -199,6 +274,22 @@ export default function AdminCompanyPage() {
     }
   }
 
+  // Handle ESC key for modal dismissal
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (deleteModalOpen && !isDeleting) {
+          setDeleteModalOpen(false);
+          setDeleteError('');
+        } else if (rejectModalOpen && !rejecting) {
+          setRejectModalOpen(false);
+        }
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [deleteModalOpen, isDeleting, rejectModalOpen, rejecting]);
+
   return (
     <>
       <Link href="/admin/companies">← Back to companies</Link>
@@ -216,6 +307,262 @@ export default function AdminCompanyPage() {
         )
       ) : (
         <>
+          {/* Candidate Recommendation Approval Banner */}
+          {company.approvalStatus === 'PENDING' && (
+            <div
+              style={{
+                border: '1px solid #fde68a',
+                backgroundColor: '#fffbeb',
+                borderRadius: '12px',
+                padding: '1.25rem',
+                marginBottom: '1.5rem',
+              }}
+              role="region"
+              aria-label="Pending Candidate Submission Approval"
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  flexWrap: 'wrap',
+                  gap: '1rem',
+                }}
+              >
+                <div style={{ flex: '1 1 300px' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                      marginBottom: '0.5rem',
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        padding: '0.2rem 0.6rem',
+                        borderRadius: '9999px',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        backgroundColor: '#fef3c7',
+                        color: '#92400e',
+                        border: '1px solid #fde68a',
+                      }}
+                    >
+                      AWAITING ADMIN APPROVAL
+                    </span>
+                    <span style={{ fontSize: '0.75rem', color: '#6e6e73' }}>
+                      Candidate Recommendation
+                    </span>
+                  </div>
+                  <h2
+                    style={{
+                      fontSize: '1.125rem',
+                      fontWeight: 700,
+                      margin: '0 0 0.35rem 0',
+                      color: '#111114',
+                    }}
+                  >
+                    Review Candidate Submission
+                  </h2>
+                  {company.suggestedByCandidate && (
+                    <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.875rem', color: '#374151' }}>
+                      Suggested by: <strong>{company.suggestedByCandidate.name}</strong>{' '}
+                      <span style={{ color: '#6e6e73' }}>
+                        ({company.suggestedByCandidate.email})
+                      </span>
+                    </p>
+                  )}
+                  {company.submissionNotes && (
+                    <div
+                      style={{
+                        padding: '0.75rem',
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #fde68a',
+                        borderRadius: '8px',
+                        fontSize: '0.8125rem',
+                        color: '#1f2937',
+                        marginTop: '0.5rem',
+                      }}
+                    >
+                      <strong
+                        style={{
+                          display: 'block',
+                          marginBottom: '0.25rem',
+                          color: '#111114',
+                        }}
+                      >
+                        Candidate Notes:
+                      </strong>
+                      <p style={{ margin: 0, fontStyle: 'italic' }}>{company.submissionNotes}</p>
+                    </div>
+                  )}
+                  <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.75rem', color: '#6e6e73' }}>
+                    💡{' '}
+                    <em>
+                      You can edit any information in the form below before approving. Once
+                      approved, the company is publicly listed and monitored for jobs.
+                    </em>
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setRejectModalOpen(true)}
+                    disabled={approving || rejecting}
+                    className="btn-pill-secondary"
+                    style={{ fontSize: '0.8125rem', padding: '0.45rem 1rem', cursor: 'pointer' }}
+                  >
+                    Decline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={approveCompany}
+                    disabled={approving || rejecting}
+                    className="btn-pill-primary"
+                    style={{
+                      fontSize: '0.8125rem',
+                      padding: '0.5rem 1.25rem',
+                      cursor: approving ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {approving ? 'Approving…' : '✓ Approve & Make Public'}
+                  </button>
+                </div>
+              </div>
+
+              {approvalMsg && (
+                <p
+                  style={{
+                    marginTop: '0.75rem',
+                    marginBottom: 0,
+                    fontSize: '0.875rem',
+                    color: '#15803d',
+                    fontWeight: 600,
+                  }}
+                >
+                  {approvalMsg}
+                </p>
+              )}
+            </div>
+          )}
+
+          {company.approvalStatus !== 'PENDING' && approvalMsg && (
+            <div
+              style={{
+                border: '1px solid #bbf7d0',
+                backgroundColor: '#f0fdf4',
+                borderRadius: '10px',
+                padding: '1rem',
+                marginBottom: '1.5rem',
+                fontSize: '0.875rem',
+                color: '#15803d',
+                fontWeight: 600,
+              }}
+            >
+              {approvalMsg}
+            </div>
+          )}
+
+          {company.crawlFailed && (
+            <div
+              style={{
+                border: '1px solid #fecdd3',
+                backgroundColor: '#fff1f2',
+                borderRadius: '10px',
+                padding: '1.25rem',
+                marginBottom: '1.5rem',
+              }}
+              role="region"
+              aria-label="Crawl failure status"
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '0.75rem',
+                }}
+              >
+                <div style={{ flex: '1 1 320px' }}>
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      padding: '0.2rem 0.6rem',
+                      borderRadius: '4px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      backgroundColor: '#ffe4e6',
+                      color: '#9f1239',
+                      marginBottom: '0.5rem',
+                    }}
+                  >
+                    CRAWL FAILED · SKIPPED BY DAILY CRAWL
+                  </span>
+                  <h2 style={{ fontSize: '1rem', fontWeight: 600, margin: '0 0 0.25rem 0' }}>
+                    Failed {company.crawlFailureCount ?? 1} consecutive time
+                    {(company.crawlFailureCount ?? 1) === 1 ? '' : 's'}
+                  </h2>
+                  {company.lastCrawlFailedAt && (
+                    <p style={{ margin: '0 0 0.25rem 0', fontSize: '0.75rem', color: '#881337' }}>
+                      Last failed: {new Date(company.lastCrawlFailedAt).toLocaleString()}
+                    </p>
+                  )}
+                  {company.lastCrawlError && (
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: '0.8125rem',
+                        color: '#9f1239',
+                        fontFamily: 'monospace',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {company.lastCrawlError}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={resetCrawlFailure}
+                  disabled={resettingCrawlFailure}
+                  style={{
+                    backgroundColor: '#be123c',
+                    color: '#ffffff',
+                    padding: '0.5rem 1.25rem',
+                    borderRadius: '9999px',
+                    fontSize: '0.875rem',
+                    fontWeight: 600,
+                    border: 'none',
+                    cursor: resettingCrawlFailure ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {resettingCrawlFailure ? 'Resetting…' : 'Reset Crawl Failure'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {crawlResetMsg && (
+            <div
+              style={{
+                border: '1px solid #bbf7d0',
+                backgroundColor: '#f0fdf4',
+                borderRadius: '10px',
+                padding: '1rem',
+                marginBottom: '1.5rem',
+                fontSize: '0.875rem',
+                color: '#15803d',
+                fontWeight: 600,
+              }}
+            >
+              {crawlResetMsg}
+            </div>
+          )}
+
           {company.needsManualReview && (
             <div
               style={{
@@ -336,7 +683,15 @@ export default function AdminCompanyPage() {
                   controls.
                 </p>
                 {company.linkedinUrl && (
-                  <div style={{ marginBottom: '0.875rem', display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      marginBottom: '0.875rem',
+                      display: 'flex',
+                      gap: '0.75rem',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <button
                       type="button"
                       onClick={enrichFromLinkedIn}
@@ -361,7 +716,11 @@ export default function AdminCompanyPage() {
                       href={company.linkedinUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ color: '#2563eb', textDecoration: 'underline', fontSize: '0.8125rem' }}
+                      style={{
+                        color: '#2563eb',
+                        textDecoration: 'underline',
+                        fontSize: '0.8125rem',
+                      }}
                     >
                       Open LinkedIn profile ↗
                     </a>
@@ -535,6 +894,18 @@ export default function AdminCompanyPage() {
                   ))}
                 </select>
               </label>
+              <label>
+                Approval status
+                <select
+                  aria-label="Approval status"
+                  name="approvalStatus"
+                  defaultValue={company.approvalStatus ?? 'APPROVED'}
+                >
+                  <option value="APPROVED">Approved (Public Catalog)</option>
+                  <option value="PENDING">Pending approval</option>
+                  <option value="REJECTED">Rejected</option>
+                </select>
+              </label>
             </div>
             <label>
               Technology stack
@@ -578,8 +949,38 @@ export default function AdminCompanyPage() {
                 Company saved.
               </p>
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid #f3f4f6' }}>
-              <button disabled={saving}>{saving ? 'Saving…' : 'Save company'}</button>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: '1.25rem',
+                paddingTop: '1rem',
+                borderTop: '1px solid #f3f4f6',
+                flexWrap: 'wrap',
+                gap: '0.75rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <button disabled={saving}>{saving ? 'Saving…' : 'Save company'}</button>
+                {company.approvalStatus === 'PENDING' && (
+                  <button
+                    type="button"
+                    onClick={approveCompany}
+                    disabled={approving || saving}
+                    className="btn-pill-primary"
+                    style={{
+                      backgroundColor: '#15803d',
+                      borderColor: '#15803d',
+                      color: '#ffffff',
+                      fontSize: '0.875rem',
+                      cursor: approving ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {approving ? 'Approving…' : '✓ Approve & Make Public'}
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -628,7 +1029,10 @@ export default function AdminCompanyPage() {
                       </svg>
                     </div>
                     <div>
-                      <h3 id="delete-detail-company-title" className="text-base font-bold text-neutral-900">
+                      <h3
+                        id="delete-detail-company-title"
+                        className="text-base font-bold text-neutral-900"
+                      >
                         Delete Company
                       </h3>
                       <p className="text-xs text-neutral-500 mt-0.5">
@@ -662,7 +1066,9 @@ export default function AdminCompanyPage() {
                   </p>
 
                   <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl text-xs text-amber-900 leading-relaxed">
-                    ⚠️ <strong>Permanent Action:</strong> Associated crawl logs, discovered jobs, and candidate bookmarks for this company will also be removed. This action <strong>cannot be undone</strong>.
+                    ⚠️ <strong>Permanent Action:</strong> Associated crawl logs, discovered jobs,
+                    and candidate bookmarks for this company will also be removed. This action{' '}
+                    <strong>cannot be undone</strong>.
                   </div>
 
                   {deleteError && (
@@ -701,6 +1107,98 @@ export default function AdminCompanyPage() {
                     ) : (
                       <span>Yes, Delete</span>
                     )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Decline Suggestion Modal */}
+          {rejectModalOpen && company && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-neutral-950/50 backdrop-blur-xs"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="reject-candidate-suggestion-title"
+              onClick={() => {
+                if (!rejecting) {
+                  setRejectModalOpen(false);
+                }
+              }}
+            >
+              <div
+                className="bg-white rounded-2xl shadow-2xl border border-neutral-100 max-w-md w-full p-6 flex flex-col relative"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-start justify-between pb-4 border-b border-neutral-100">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0 text-sm font-bold">
+                      ✕
+                    </div>
+                    <div>
+                      <h3
+                        id="reject-candidate-suggestion-title"
+                        className="text-base font-bold text-neutral-900"
+                      >
+                        Decline Company Suggestion
+                      </h3>
+                      <p className="text-xs text-neutral-500 mt-0.5">
+                        Exclude company recommendation from catalog
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!rejecting) setRejectModalOpen(false);
+                    }}
+                    disabled={rejecting}
+                    className="text-neutral-400 hover:text-neutral-700 text-sm font-semibold p-1 cursor-pointer disabled:opacity-50"
+                    aria-label="Close modal"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="py-4 space-y-3">
+                  <p className="text-sm text-neutral-700 leading-relaxed">
+                    Are you sure you want to decline the candidate recommendation for{' '}
+                    <strong className="text-neutral-900">{company.name}</strong>?
+                  </p>
+                  <div>
+                    <label
+                      htmlFor="decline-reason"
+                      className="text-xs font-semibold text-neutral-700 block mb-1"
+                    >
+                      Reason for declining (Optional)
+                    </label>
+                    <textarea
+                      id="decline-reason"
+                      value={rejectReason}
+                      onChange={(e) => setRejectReason(e.target.value)}
+                      placeholder="e.g. Duplicate entry, not a tech hiring company, invalid career portal..."
+                      className="input-clean text-xs min-h-[70px] w-full"
+                      maxLength={500}
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-neutral-100 flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setRejectModalOpen(false)}
+                    disabled={rejecting}
+                    className="btn-pill-secondary text-xs cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={rejectCompany}
+                    disabled={rejecting}
+                    className="btn-pill-danger text-xs px-4 py-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {rejecting ? 'Declining…' : 'Decline Suggestion'}
                   </button>
                 </div>
               </div>

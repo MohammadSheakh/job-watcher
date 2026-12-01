@@ -15,6 +15,7 @@ describe('DailyCrawlService (Concurrent Architecture)', () => {
       releaseRunLock: jest.fn().mockResolvedValue(undefined),
       assertRunLock: jest.fn().mockResolvedValue(undefined),
       getUpperId: jest.fn().mockResolvedValue('C10'),
+      countSkippedFailed: jest.fn().mockResolvedValue(0),
       findBatch: jest.fn(),
     };
     mockCompanies = {
@@ -71,5 +72,38 @@ describe('DailyCrawlService (Concurrent Architecture)', () => {
     expect(summary.skipped).toBe(2);
     expect(summary.checked).toBe(0);
     expect(mockCompanies.crawl).not.toHaveBeenCalled();
+  });
+
+  it('excludes crawl_failed companies by default and reports skippedFailed count', async () => {
+    mockRepo.countSkippedFailed.mockResolvedValueOnce(80);
+    mockRepo.findBatch.mockResolvedValueOnce([]);
+
+    const controller = new AbortController();
+    const summary = await service.run(controller.signal);
+
+    expect(summary.includeFailed).toBe(false);
+    expect(summary.skippedFailed).toBe(80);
+    expect(mockRepo.getUpperId).toHaveBeenCalledWith(false);
+    expect(mockRepo.findBatch).toHaveBeenCalledWith('C10', undefined, false);
+  });
+
+  it('includes crawl_failed companies when includeFailed is true', async () => {
+    const batch = [{ id: 'C9', name: 'Previously Failed', careerUrl: 'https://fail.com/careers' }];
+    mockRepo.findBatch.mockResolvedValueOnce(batch).mockResolvedValueOnce([]);
+    mockCompanies.crawl.mockResolvedValueOnce({
+      companyId: 'C9',
+      success: true,
+      jobsFound: 1,
+    });
+
+    const controller = new AbortController();
+    const summary = await service.run(controller.signal, { includeFailed: true });
+
+    expect(summary.includeFailed).toBe(true);
+    expect(summary.skippedFailed).toBe(0);
+    expect(summary.checked).toBe(1);
+    expect(mockRepo.countSkippedFailed).not.toHaveBeenCalled();
+    expect(mockRepo.getUpperId).toHaveBeenCalledWith(true);
+    expect(mockRepo.findBatch).toHaveBeenCalledWith('C10', undefined, true);
   });
 });

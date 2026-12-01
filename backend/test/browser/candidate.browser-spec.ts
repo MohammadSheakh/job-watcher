@@ -295,8 +295,14 @@ describe('Candidate and Company Intelligence browser flows', () => {
 
     async function adminLogin() {
       const button = await Promise.race([
-        page.getByRole('button', { name: 'Sign in', exact: true }).waitFor().then(() => 'signin'),
-        page.getByRole('button', { name: 'Sign out', exact: true }).waitFor().then(() => 'signout'),
+        page
+          .getByRole('button', { name: 'Sign in', exact: true })
+          .waitFor()
+          .then(() => 'signin'),
+        page
+          .getByRole('button', { name: 'Sign out', exact: true })
+          .waitFor()
+          .then(() => 'signout'),
       ]);
       if (button === 'signin') {
         await page.getByLabel('Username', { exact: true }).fill('browser-admin');

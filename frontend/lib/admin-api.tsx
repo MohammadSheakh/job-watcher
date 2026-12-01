@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { api, ApiError } from './api';
 
 type AdminRequest = <T>(path: string, options?: RequestInit) => Promise<T>;
@@ -19,6 +20,7 @@ const ADMIN_AUTH_KEY = 'admin_auth';
 
 /** Persist Basic credentials in localStorage so hard reloads maintain administrator session. */
 export function AdminSession({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [authorization, setAuthorization] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
   const [error, setError] = useState('');
@@ -108,7 +110,10 @@ export function AdminSession({ children }: { children: ReactNode }) {
           </p>
           <form className="flex flex-col gap-4" onSubmit={signIn}>
             <div>
-              <label htmlFor="admin-username" className="text-xs font-semibold text-neutral-600 mb-1">
+              <label
+                htmlFor="admin-username"
+                className="text-xs font-semibold text-neutral-600 mb-1"
+              >
                 Username
               </label>
               <input
@@ -121,7 +126,10 @@ export function AdminSession({ children }: { children: ReactNode }) {
               />
             </div>
             <div>
-              <label htmlFor="admin-password" className="text-xs font-semibold text-neutral-600 mb-1">
+              <label
+                htmlFor="admin-password"
+                className="text-xs font-semibold text-neutral-600 mb-1"
+              >
                 Password
               </label>
               <input
@@ -148,58 +156,102 @@ export function AdminSession({ children }: { children: ReactNode }) {
 
   return (
     <AdminContext.Provider value={request}>
-      <div className="min-h-screen flex flex-col md:flex-row bg-white text-neutral-900 max-w-full overflow-x-hidden">
-        {/* Left Sidebar matching Figma image 1 */}
-        <aside className="w-full md:w-60 shrink-0 border-b md:border-b-0 md:border-r border-neutral-100 bg-white p-6 flex flex-col justify-between md:min-h-screen md:sticky md:top-0 md:self-start">
+      <div className="min-h-screen flex flex-col md:flex-row bg-white text-neutral-900 max-w-full">
+        {/* Left Sidebar (fixed on desktop, stays sticky during scrolling) */}
+        <aside className="w-full md:w-60 shrink-0 border-b md:border-b-0 md:border-r border-neutral-100 bg-white p-6 flex flex-col justify-between md:fixed md:top-0 md:left-0 md:bottom-0 md:h-screen md:overflow-y-auto z-20">
           <div>
             <div className="mb-8">
-              <Link href="/admin" className="font-bold text-lg tracking-tight text-neutral-900 block">
+              <Link
+                href="/admin"
+                className="font-bold text-lg tracking-tight text-neutral-900 block"
+              >
                 Job Intelligence
               </Link>
               <p className="text-[10px] font-semibold tracking-wider text-neutral-400 uppercase mt-0.5">
                 OPERATIONS · DB NEON
               </p>
             </div>
-            <nav aria-label="Administration" className="flex flex-wrap md:flex-col gap-2 md:gap-0 md:space-y-2.5 text-sm">
+            <nav
+              aria-label="Administration"
+              className="flex flex-wrap md:flex-col gap-2 md:gap-0 md:space-y-2.5 text-sm"
+            >
               <Link
                 href="/admin"
-                className="text-neutral-600 hover:text-black font-medium transition py-1 px-2 md:px-0"
+                className={`transition py-1 px-2 md:px-0 ${
+                  pathname === '/admin'
+                    ? 'text-neutral-950 font-bold'
+                    : 'text-neutral-600 hover:text-neutral-950 font-medium'
+                }`}
               >
                 Dashboard
               </Link>
               <Link
+                href="/admin/analytics"
+                className={`transition py-1 px-2 md:px-0 ${
+                  pathname === '/admin/analytics' || pathname?.startsWith('/admin/analytics/')
+                    ? 'text-neutral-950 font-bold'
+                    : 'text-neutral-600 hover:text-neutral-950 font-medium'
+                }`}
+              >
+                Analytics
+              </Link>
+              <Link
                 href="/admin/companies"
-                className="text-neutral-600 hover:text-black font-medium transition py-1 px-2 md:px-0"
+                className={`transition py-1 px-2 md:px-0 ${
+                  pathname === '/admin/companies' || pathname?.startsWith('/admin/companies/')
+                    ? 'text-neutral-950 font-bold'
+                    : 'text-neutral-600 hover:text-neutral-950 font-medium'
+                }`}
               >
                 Companies
               </Link>
               <Link
                 href="/admin/categories"
-                className="text-neutral-600 hover:text-black font-medium transition py-1 px-2 md:px-0"
+                className={`transition py-1 px-2 md:px-0 ${
+                  pathname === '/admin/categories' || pathname?.startsWith('/admin/categories/')
+                    ? 'text-neutral-950 font-bold'
+                    : 'text-neutral-600 hover:text-neutral-950 font-medium'
+                }`}
               >
                 Categories
               </Link>
               <Link
                 href="/admin/jobs"
-                className="text-neutral-600 hover:text-black font-medium transition py-1 px-2 md:px-0"
+                className={`transition py-1 px-2 md:px-0 ${
+                  pathname === '/admin/jobs' || pathname?.startsWith('/admin/jobs/')
+                    ? 'text-neutral-950 font-bold'
+                    : 'text-neutral-600 hover:text-neutral-950 font-medium'
+                }`}
               >
                 Jobs
               </Link>
               <Link
                 href="/admin/candidates"
-                className="text-neutral-600 hover:text-black font-medium transition py-1 px-2 md:px-0"
+                className={`transition py-1 px-2 md:px-0 ${
+                  pathname === '/admin/candidates' || pathname?.startsWith('/admin/candidates/')
+                    ? 'text-neutral-950 font-bold'
+                    : 'text-neutral-600 hover:text-neutral-950 font-medium'
+                }`}
               >
                 Candidates
               </Link>
               <Link
                 href="/admin/crawl-logs"
-                className="text-neutral-600 hover:text-black font-medium transition py-1 px-2 md:px-0"
+                className={`transition py-1 px-2 md:px-0 ${
+                  pathname === '/admin/crawl-logs' || pathname?.startsWith('/admin/crawl-logs/')
+                    ? 'text-neutral-950 font-bold'
+                    : 'text-neutral-600 hover:text-neutral-950 font-medium'
+                }`}
               >
                 Crawler
               </Link>
               <Link
                 href="/admin/settings"
-                className="text-neutral-600 hover:text-black font-medium transition py-1 px-2 md:px-0"
+                className={`transition py-1 px-2 md:px-0 ${
+                  pathname === '/admin/settings' || pathname?.startsWith('/admin/settings/')
+                    ? 'text-neutral-950 font-bold'
+                    : 'text-neutral-600 hover:text-neutral-950 font-medium'
+                }`}
               >
                 Settings
               </Link>
@@ -208,7 +260,7 @@ export function AdminSession({ children }: { children: ReactNode }) {
           <div className="pt-6 mt-4 md:mt-0 border-t border-neutral-100">
             <button
               type="button"
-              className="text-xs font-medium text-neutral-400 hover:text-neutral-900 transition flex items-center gap-1.5"
+              className="text-xs font-medium text-neutral-400 hover:text-neutral-900 transition flex items-center gap-1.5 cursor-pointer"
               onClick={signOut}
             >
               Sign out
@@ -217,7 +269,9 @@ export function AdminSession({ children }: { children: ReactNode }) {
         </aside>
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 max-w-full p-4 md:p-8 lg:p-12 overflow-x-hidden">{children}</main>
+        <main className="flex-1 min-w-0 max-w-full md:ml-60 p-4 md:p-8 lg:p-12 overflow-x-hidden">
+          {children}
+        </main>
       </div>
     </AdminContext.Provider>
   );

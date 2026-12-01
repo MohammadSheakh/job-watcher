@@ -24,17 +24,30 @@ model Company {
   needs_enrichment         Boolean                   @default(false)
   enrichment_reasons       String?
   active                   Boolean                   @default(true)
+  approval_status          String                    @default("APPROVED") @map("approval_status")
+  suggested_by_candidate_id BigInt?                  @map("suggested_by_candidate_id")
+  submission_notes         String?                   @map("submission_notes")
+  approved_at              DateTime?                 @db.Timestamptz(6) @map("approved_at")
+  rejected_at              DateTime?                 @db.Timestamptz(6) @map("rejected_at")
   recommended_action       String?
+  crawl_failed             Boolean                   @default(false)
+  crawl_failure_count      Int                       @default(0)
+  last_crawl_error         String?
+  last_crawl_failed_at     DateTime?                 @db.Timestamptz(6)
   last_checked_at          DateTime?                 @db.Timestamptz(6)
   created_at               DateTime                  @default(now()) @db.Timestamptz(6)
   updated_at               DateTime                  @default(now()) @db.Timestamptz(6)
+  suggested_by_candidate   Candidate?                @relation(fields: [suggested_by_candidate_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   candidate_company_state  candidate_company_state[]
   categories               CompanyCategory[]
   crawl_logs               CrawlLog[]
   jobs                     Job[]
 
   @@index([recommended_action], map: "companies_action_idx")
+  @@index([crawl_failed], map: "companies_crawl_failed_idx")
   @@index([active])
+  @@index([approval_status], map: "companies_approval_status_idx")
+  @@index([suggested_by_candidate_id], map: "companies_suggested_by_candidate_idx")
   @@index([careerUrl], where: raw("(career_url IS NOT NULL)"))
   @@map("companies")
 }

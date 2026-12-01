@@ -9,8 +9,14 @@ export interface DailyCrawlSummary {
   checked: number;
   failed: number;
   skipped: number;
+  skippedFailed: number;
+  includeFailed: boolean;
   jobsFound: number;
   limitReached: boolean;
+}
+
+export interface DailyCrawlOptions {
+  includeFailed?: boolean;
 }
 
 function getDomain(urlStr: string): string {
@@ -35,12 +41,17 @@ export class DailyCrawlService {
    * Process companies concurrently with domain-aware pacing,
    * stop at company boundaries, and release run ownership in every exit path.
    */
-  async run(signal: AbortSignal): Promise<DailyCrawlSummary> {
+  async run(signal: AbortSignal, options?: DailyCrawlOptions): Promise<DailyCrawlSummary> {
+    const includeFailed =
+      options?.includeFailed ??
+      ['1', 'true', 'yes', 'on'].includes((process.env.CRAWL_INCLUDE_FAILED ?? '').toLowerCase());
     const summary: DailyCrawlSummary = {
       status: 'completed',
       checked: 0,
       failed: 0,
       skipped: 0,
+      skippedFailed: 0,
+      includeFailed,
       jobsFound: 0,
       limitReached: false,
     };
@@ -52,7 +63,10 @@ export class DailyCrawlService {
       const config = crawlConfig();
       acquired = await this.repository.acquireRunLock();
       if (!acquired) return { ...summary, status: 'already-running' };
-      const upperId = await this.repository.getUpperId();
+      if (!includeFailed && typeof this.repository.countSkippedFailed === 'function') {
+        summary.skippedFailed = await this.repository.countSkippedFailed();
+      }
+      const upperId = await this.repository.getUpperId(includeFailed);
       let afterId: string | undefined;
 
       const domainLastPaced = new Map<string, number>();
@@ -60,7 +74,7 @@ export class DailyCrawlService {
 
       while (upperId && !signal.aborted && !summary.limitReached) {
         await this.repository.assertRunLock();
-        const batch = await this.repository.findBatch(upperId, afterId);
+        const batch = await this.repository.findBatch(upperId, afterId, includeFailed);
         if (!batch.length) break;
 
         // Process batch using worker pool bounded by concurrency

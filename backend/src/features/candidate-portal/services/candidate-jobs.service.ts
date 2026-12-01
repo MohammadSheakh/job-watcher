@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@app/database';
+import { CandidateJobsCategoriesQueryDto } from '../dto/candidate-jobs-categories-query.dto.js';
 import { CandidateJobsQueryDto } from '../dto/candidate-jobs-query.dto.js';
 import { deterministicMatch } from '../../matching/domain/matcher.js';
 import type { CandidateForMatch, JobForMatch } from '../../matching/domain/types.js';
@@ -300,31 +301,74 @@ export class CandidateJobsService {
   }
 
   /**
-   * Return category intelligence: which category has how many open jobs found in crawling.
+   * Return category intelligence scoped by job role (`job`), company (`company`), or both (`all`),
+   * excluding jobs from companies blacklisted by the candidate.
    */
-  async getCategoryJobCounts(): Promise<CandidateCategoryJobCount[]> {
+  async getCategoryJobCounts(
+    candidateId: bigint,
+    query: CandidateJobsCategoriesQueryDto = {},
+  ): Promise<CandidateCategoryJobCount[]> {
+    const candidate = await this.prisma.candidate.findFirst({
+      where: { id: candidateId, active: true },
+      select: { id: true },
+    });
+    if (!candidate) throw new NotFoundException('Candidate profile was not found.');
+
+    const scope = query.categoryScope ?? 'all';
+    const status = query.status ?? 'OPEN';
+
+    const scopedLinks =
+      scope === 'job'
+        ? Prisma.sql`
+            SELECT jc.category_id, ej.id AS job_id
+            FROM job_categories jc
+            JOIN eligible_jobs ej ON ej.id = jc.job_id
+          `
+        : scope === 'company'
+          ? Prisma.sql`
+              SELECT cc.category_id, ej.id AS job_id
+              FROM company_categories cc
+              JOIN eligible_jobs ej ON ej.company_id = cc.company_id
+            `
+          : Prisma.sql`
+              SELECT jc.category_id, ej.id AS job_id
+              FROM job_categories jc
+              JOIN eligible_jobs ej ON ej.id = jc.job_id
+              UNION
+              SELECT cc.category_id, ej.id AS job_id
+              FROM company_categories cc
+              JOIN eligible_jobs ej ON ej.company_id = cc.company_id
+            `;
+
     const rows = await this.prisma.$queryRaw<
       Array<{ id: bigint; name: string; type: string; job_count: bigint | number }>
-    >`
-      SELECT 
-        c.id, 
-        c.name, 
-        c.type, 
-        COUNT(DISTINCT j.id)::int AS job_count
+    >(Prisma.sql`
+      WITH eligible_jobs AS (
+        SELECT j.id, j.company_id
+        FROM jobs j
+        WHERE j.status = ${status}
+          AND NOT EXISTS (
+            SELECT 1
+            FROM candidate_company_state ccs
+            WHERE ccs.candidate_id = ${candidateId}
+              AND ccs.company_id = j.company_id
+              AND ccs.status = 'EXCLUDED'
+          )
+      ),
+      scoped_job_categories AS (
+        ${scopedLinks}
+      )
+      SELECT
+        c.id,
+        c.name,
+        c.type,
+        COUNT(DISTINCT sjc.job_id)::int AS job_count
       FROM categories c
-      LEFT JOIN (
-        SELECT jc.category_id, jc.job_id AS id
-        FROM job_categories jc
-        JOIN jobs j ON j.id = jc.job_id AND j.status = 'OPEN'
-        UNION
-        SELECT cc.category_id, j.id
-        FROM company_categories cc
-        JOIN jobs j ON j.company_id = cc.company_id AND j.status = 'OPEN'
-      ) j ON j.category_id = c.id
+      LEFT JOIN scoped_job_categories sjc ON sjc.category_id = c.id
       WHERE c.name != 'Other'
       GROUP BY c.id, c.name, c.type
-      ORDER BY c.type ASC, job_count DESC, c.name ASC;
-    `;
+      ORDER BY c.type ASC, job_count DESC, c.name ASC
+    `);
 
     return rows.map((r) => ({
       id: r.id.toString(),

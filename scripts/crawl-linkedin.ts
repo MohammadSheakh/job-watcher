@@ -128,7 +128,9 @@ async function main() {
     const prefix = `[${i + 1}/${companies.length}] ${comp.name} (${comp.id})`;
 
     const normalizedLinkedIn = normalizeLinkedInCompanyUrl(comp.linkedin_url);
-    const targetUrl = normalizedLinkedIn.endsWith('/') ? normalizedLinkedIn : `${normalizedLinkedIn}/`;
+    const targetUrl = normalizedLinkedIn.endsWith('/')
+      ? normalizedLinkedIn
+      : `${normalizedLinkedIn}/`;
 
     let discoveredWebsite: string | null = null;
     let discoveredCareer: string | null = null;

@@ -25,9 +25,11 @@ export class CompanyIntelligenceService {
 
     const where: Record<string, unknown> = {
       ...(category ? { categories: { some: { category: { name: category } } } } : {}),
+      ...(input.approvalStatus ? { approval_status: input.approvalStatus } : {}),
       ...(input.needsManualReview !== undefined
         ? { needs_manual_review: input.needsManualReview }
         : {}),
+      ...(input.crawlFailed !== undefined ? { crawl_failed: input.crawlFailed } : {}),
     };
 
     if (search && isSpecialCrawlAction) {
@@ -308,6 +310,14 @@ export class CompanyIntelligenceService {
           recommendedAction === 'ENRICH_FROM_LINKEDIN'
             ? 'Awaiting official website or career URL enrichment'
             : null,
+        ...(careerUrl !== company.careerUrl
+          ? {
+              crawl_failed: false,
+              crawl_failure_count: 0,
+              last_crawl_error: null,
+              last_crawl_failed_at: null,
+            }
+          : {}),
         updated_at: new Date(),
       },
       select: {
@@ -347,7 +357,7 @@ export class CompanyIntelligenceService {
     await this.prisma.$transaction(async (transaction) => {
       const existing = await transaction.company.findUnique({
         where: { id },
-        select: { id: true },
+        select: { id: true, careerUrl: true },
       });
       if (!existing)
         throw new NotFoundException({
@@ -367,12 +377,30 @@ export class CompanyIntelligenceService {
           code: 'CATEGORY_NOT_FOUND',
           message: 'One or more categories were not found.',
         });
+      const approvalData: Record<string, unknown> = {};
+      if (input.approvalStatus) {
+        approvalData.approval_status = input.approvalStatus;
+        if (input.approvalStatus === 'APPROVED') {
+          approvalData.approved_at = new Date();
+          approvalData.rejected_at = null;
+          approvalData.needs_manual_review = false;
+          approvalData.review_reasons = null;
+          approvalData.active = true;
+        } else if (input.approvalStatus === 'REJECTED') {
+          approvalData.rejected_at = new Date();
+          approvalData.active = false;
+        }
+      }
+
+      const nextCareerUrl = clean(input.careerUrl);
+      const careerUrlChanged = nextCareerUrl !== (existing.careerUrl ?? null);
+
       await transaction.company.update({
         where: { id },
         data: {
           name,
           website_url: clean(input.websiteUrl),
-          careerUrl: clean(input.careerUrl),
+          careerUrl: nextCareerUrl,
           linkedin_url: clean(input.linkedinUrl),
           email: clean(input.email),
           location: clean(input.location),
@@ -382,6 +410,15 @@ export class CompanyIntelligenceService {
           status_research_hint: clean(input.statusResearchHint),
           active: input.active,
           updated_at: new Date(),
+          ...(careerUrlChanged
+            ? {
+                crawl_failed: false,
+                crawl_failure_count: 0,
+                last_crawl_error: null,
+                last_crawl_failed_at: null,
+              }
+            : {}),
+          ...approvalData,
         },
       });
       await transaction.companyCategory.deleteMany({ where: { companyId: id } });
@@ -464,6 +501,141 @@ export class CompanyIntelligenceService {
     return null;
   }
 
+  /**
+   * Approve a pending company suggestion. Activates the company, sets MONITOR_READY if career URL exists,
+   * and clears review requirements.
+   */
+  async approve(id: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id },
+      select: { id: true, name: true, careerUrl: true, website_url: true },
+    });
+    if (!company) {
+      throw new NotFoundException({
+        code: 'COMPANY_NOT_FOUND',
+        message: 'Company was not found.',
+      });
+    }
+
+    const recommendedAction = company.careerUrl?.trim()
+      ? 'MONITOR_READY'
+      : company.website_url?.trim()
+        ? 'FIND_CAREER_PAGE'
+        : 'NO_HIRING_PAGE_FOUND';
+
+    const updated = await this.prisma.company.update({
+      where: { id },
+      data: {
+        approval_status: 'APPROVED',
+        active: true,
+        approved_at: new Date(),
+        rejected_at: null,
+        needs_manual_review: false,
+        review_reasons: null,
+        recommended_action: recommendedAction,
+        updated_at: new Date(),
+      },
+      select: this.companyListSelect,
+    });
+
+    return {
+      ok: true,
+      id: updated.id,
+      name: updated.name,
+      approvalStatus: updated.approval_status,
+      active: updated.active,
+    };
+  }
+
+  /**
+   * Reject a pending company suggestion. Marks as REJECTED and inactive.
+   */
+  async reject(id: string, reason?: string) {
+    const company = await this.prisma.company.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+    if (!company) {
+      throw new NotFoundException({
+        code: 'COMPANY_NOT_FOUND',
+        message: 'Company was not found.',
+      });
+    }
+
+    const updated = await this.prisma.company.update({
+      where: { id },
+      data: {
+        approval_status: 'REJECTED',
+        active: false,
+        rejected_at: new Date(),
+        review_reasons: reason?.trim() || 'Declined by administrator',
+        updated_at: new Date(),
+      },
+      select: this.companyListSelect,
+    });
+
+    return {
+      ok: true,
+      id: updated.id,
+      name: updated.name,
+      approvalStatus: updated.approval_status,
+      active: updated.active,
+    };
+  }
+
+  /**
+   * Return count of companies awaiting administrator approval.
+   */
+  async getPendingApprovalCount() {
+    const count = await this.prisma.company.count({
+      where: { approval_status: 'PENDING' },
+    });
+    return { count };
+  }
+
+  /**
+   * Return count of active MONITOR_READY companies currently skipped due to prior crawl failures.
+   */
+  async getCrawlFailedCount() {
+    const count = await this.prisma.company.count({
+      where: {
+        active: true,
+        recommended_action: 'MONITOR_READY',
+        crawl_failed: true,
+      },
+    });
+    return { count };
+  }
+
+  /**
+   * Clear crawl failure status so the company is included in normal daily crawls again.
+   */
+  async resetCrawlFailure(id: string) {
+    const existing = await this.prisma.company.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        code: 'COMPANY_NOT_FOUND',
+        message: 'Company was not found.',
+      });
+    }
+
+    await this.prisma.company.update({
+      where: { id },
+      data: {
+        crawl_failed: false,
+        crawl_failure_count: 0,
+        last_crawl_error: null,
+        last_crawl_failed_at: null,
+        updated_at: new Date(),
+      },
+    });
+
+    return { ok: true, id: existing.id, name: existing.name };
+  }
+
   private readonly companyListSelect = {
     id: true,
     name: true,
@@ -474,7 +646,19 @@ export class CompanyIntelligenceService {
     location: true,
     tech_stack: true,
     active: true,
+    approval_status: true,
+    suggested_by_candidate_id: true,
+    submission_notes: true,
+    approved_at: true,
+    rejected_at: true,
+    suggested_by_candidate: {
+      select: { id: true, name: true, email: true },
+    },
     recommended_action: true,
+    crawl_failed: true,
+    crawl_failure_count: true,
+    last_crawl_error: true,
+    last_crawl_failed_at: true,
     needs_manual_review: true,
     review_reasons: true,
     last_checked_at: true,
@@ -498,7 +682,17 @@ export class CompanyIntelligenceService {
     location: string | null;
     tech_stack: string | null;
     active: boolean;
+    approval_status: string;
+    suggested_by_candidate_id: bigint | null;
+    submission_notes: string | null;
+    approved_at: Date | null;
+    rejected_at: Date | null;
+    suggested_by_candidate?: { id: bigint; name: string; email: string } | null;
     recommended_action: string | null;
+    crawl_failed?: boolean;
+    crawl_failure_count?: number;
+    last_crawl_error?: string | null;
+    last_crawl_failed_at?: Date | null;
     needs_manual_review: boolean;
     review_reasons: string | null;
     last_checked_at: Date | null;
@@ -515,7 +709,23 @@ export class CompanyIntelligenceService {
       location: company.location,
       techStack: company.tech_stack,
       active: company.active,
+      approvalStatus: company.approval_status,
+      suggestedByCandidateId: company.suggested_by_candidate_id?.toString() ?? null,
+      submissionNotes: company.submission_notes,
+      approvedAt: company.approved_at?.toISOString() ?? null,
+      rejectedAt: company.rejected_at?.toISOString() ?? null,
+      suggestedByCandidate: company.suggested_by_candidate
+        ? {
+            id: company.suggested_by_candidate.id.toString(),
+            name: company.suggested_by_candidate.name,
+            email: company.suggested_by_candidate.email,
+          }
+        : null,
       recommendedAction: company.recommended_action,
+      crawlFailed: company.crawl_failed ?? false,
+      crawlFailureCount: company.crawl_failure_count ?? 0,
+      lastCrawlError: company.last_crawl_error ?? null,
+      lastCrawlFailedAt: company.last_crawl_failed_at?.toISOString() ?? null,
       needsManualReview: company.needs_manual_review,
       reviewReasons: company.review_reasons,
       lastCheckedAt: company.last_checked_at,

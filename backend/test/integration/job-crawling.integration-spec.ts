@@ -51,8 +51,8 @@ describe('Job crawling, deadline parsing, and freshness policy', () => {
     let module: TestingModule;
     let service: CrawlIngestionService;
     const transaction = {
-      company: { updateMany: jest.fn() },
-      job: { upsert: jest.fn(), findMany: jest.fn() },
+      company: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+      job: { upsert: jest.fn(), update: jest.fn(), updateMany: jest.fn(), findMany: jest.fn() },
       crawlLog: { create: jest.fn() },
       category: { findMany: jest.fn() },
       jobCategory: { deleteMany: jest.fn(), createMany: jest.fn() },
@@ -60,9 +60,20 @@ describe('Job crawling, deadline parsing, and freshness policy', () => {
 
     beforeEach(async () => {
       jest.resetAllMocks();
+      transaction.company.findUnique.mockResolvedValue({
+        id: 'comp-1',
+        active: true,
+        recommended_action: 'MONITOR_READY',
+        last_checked_at: null,
+        website_url: 'https://comp1.com',
+        careerUrl: 'https://comp1.com/careers',
+      });
+      transaction.company.update.mockResolvedValue({ id: 'comp-1' });
       transaction.company.updateMany.mockResolvedValue({ count: 1 });
       transaction.job.findMany.mockResolvedValue([]);
       transaction.job.upsert.mockResolvedValue({ id: 101n });
+      transaction.job.update.mockResolvedValue({ id: 101n });
+      transaction.job.updateMany.mockResolvedValue({ count: 0 });
       transaction.crawlLog.create.mockResolvedValue({ id: 1n });
       transaction.category.findMany.mockResolvedValue([
         { id: 1n, name: 'Full Stack' },
@@ -201,7 +212,13 @@ describe('Job crawling, deadline parsing, and freshness policy', () => {
 
       expect(transaction.company.updateMany).toHaveBeenCalledWith({
         where: { id: 'comp-2' },
-        data: { last_checked_at: expect.any(Date) },
+        data: {
+          last_checked_at: expect.any(Date),
+          crawl_failed: true,
+          crawl_failure_count: { increment: 1 },
+          last_crawl_error: 'Access denied: Cloudflare 403 Forbidden',
+          last_crawl_failed_at: expect.any(Date),
+        },
       });
 
       expect(transaction.crawlLog.create).toHaveBeenCalledWith({
@@ -225,7 +242,13 @@ describe('Job crawling, deadline parsing, and freshness policy', () => {
 
       expect(transaction.company.updateMany).toHaveBeenCalledWith({
         where: { id: 'comp-3' },
-        data: { last_checked_at: expect.any(Date) },
+        data: {
+          last_checked_at: expect.any(Date),
+          crawl_failed: true,
+          crawl_failure_count: { increment: 1 },
+          last_crawl_error: 'HTTP 404 Not Found at /careers',
+          last_crawl_failed_at: expect.any(Date),
+        },
       });
 
       expect(transaction.crawlLog.create).toHaveBeenCalledWith({
@@ -248,6 +271,10 @@ describe('Job crawling, deadline parsing, and freshness policy', () => {
         where: { id: 'comp-4' },
         data: {
           last_checked_at: expect.any(Date),
+          crawl_failed: true,
+          crawl_failure_count: { increment: 1 },
+          last_crawl_error: 'ETIMEDOUT: Connection timed out after 10000ms',
+          last_crawl_failed_at: expect.any(Date),
         },
       });
 

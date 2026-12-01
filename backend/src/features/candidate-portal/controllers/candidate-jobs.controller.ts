@@ -4,6 +4,7 @@ import {
   CandidateSessionGuard,
   type CandidateRequest,
 } from '../../authentication/guards/candidate-session.guard.js';
+import { CandidateJobsCategoriesQueryDto } from '../dto/candidate-jobs-categories-query.dto.js';
 import { CandidateJobsQueryDto } from '../dto/candidate-jobs-query.dto.js';
 import { CandidateJobsService } from '../services/candidate-jobs.service.js';
 
@@ -13,11 +14,16 @@ import { CandidateJobsService } from '../services/candidate-jobs.service.js';
 export class CandidateJobsController {
   constructor(private readonly candidateJobs: CandidateJobsService) {}
 
-  /** Return all categories and their open job counts for category breakdown. */
+  /** Return all categories and their job counts scoped by job role, company, or both. */
   @Get('categories')
   @Header('Cache-Control', 'private, no-store')
-  getCategories() {
-    return this.candidateJobs.getCategoryJobCounts();
+  getCategories(
+    @Req()
+    request: CandidateRequest,
+    @Query()
+    query: CandidateJobsCategoriesQueryDto,
+  ) {
+    return this.candidateJobs.getCategoryJobCounts(request.candidate.id, query);
   }
 
   /** Return filtered, candidate-matched crawled jobs catalog. */

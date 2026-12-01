@@ -69,22 +69,44 @@ export class DailyCrawlRepository implements OnModuleDestroy {
   }
 
   /** Fix an upper key before paging so newly appended companies cannot extend the run forever. */
-  async getUpperId(): Promise<string | null> {
+  async getUpperId(includeFailed = false): Promise<string | null> {
     const company = await this.prisma.company.findFirst({
-      where: { active: true, recommended_action: 'MONITOR_READY', careerUrl: { not: null } },
+      where: {
+        active: true,
+        recommended_action: 'MONITOR_READY',
+        careerUrl: { not: null },
+        ...(includeFailed ? {} : { crawl_failed: false }),
+      },
       orderBy: { id: 'desc' },
       select: { id: true },
     });
     return company?.id ?? null;
   }
 
+  /** Count active MONITOR_READY companies skipped due to prior crawl failures. */
+  async countSkippedFailed(): Promise<number> {
+    return this.prisma.company.count({
+      where: {
+        active: true,
+        recommended_action: 'MONITOR_READY',
+        careerUrl: { not: null },
+        crawl_failed: true,
+      },
+    });
+  }
+
   /** Filter in PostgreSQL and project only the data needed for a single bounded batch. */
-  async findBatch(upperId: string, afterId?: string): Promise<CompanyForCrawl[]> {
+  async findBatch(
+    upperId: string,
+    afterId?: string,
+    includeFailed = false,
+  ): Promise<CompanyForCrawl[]> {
     const companies = await this.prisma.company.findMany({
       where: {
         active: true,
         recommended_action: 'MONITOR_READY',
         careerUrl: { not: null },
+        ...(includeFailed ? {} : { crawl_failed: false }),
         id: { lte: upperId, ...(afterId ? { gt: afterId } : {}) },
       },
       orderBy: { id: 'asc' },

@@ -148,10 +148,13 @@ export class CandidateAuthenticationController {
     return { ok: true };
   }
 
-  /** Expose whether Google OAuth is configured and available. */
+  /** Expose whether Google OAuth is configured and whether candidate sign up is currently allowed. */
   @Get('google/status')
-  googleStatus(): { enabled: boolean } {
-    return { enabled: this.googleAuth.isEnabled() };
+  async googleStatus(): Promise<{ enabled: boolean; signupEnabled: boolean }> {
+    return {
+      enabled: this.googleAuth.isEnabled(),
+      signupEnabled: await this.authentication.isCandidateSignupEnabled(),
+    };
   }
 
   /**
@@ -182,8 +185,8 @@ export class CandidateAuthenticationController {
   }
 
   /**
-   * Handle the OAuth redirect from Google: verify state, exchange code, bind candidate,
-   * set session cookie, and redirect to the candidate portal.
+   * Handle the OAuth redirect from Google: verify state, exchange code, authenticate/register candidate,
+   * set session cookie if approved, and redirect to the candidate portal or login screen with notification.
    */
   @Get('google/callback')
   @RateLimit({ windowMs: 60_000, max: 20, keyPrefix: 'auth_google_callback' })
@@ -241,45 +244,89 @@ export class CandidateAuthenticationController {
       return;
     }
 
-    const candidate = await this.authentication.findOrBindGoogleCandidate({
+    const outcome = await this.authentication.handleGoogleAuthentication({
       email: googleUser.email,
       sub: googleUser.sub,
+      name: googleUser.name,
     });
 
-    if (!candidate) {
-      response.cookie('ji_google_state', '', {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: process.env.COOKIE_SECURE === 'true',
-        maxAge: 0,
-        path: '/',
-      });
-      response.redirect(
-        `${frontend}/candidate/login?error=Your+Google+email+is+not+an+active+candidate+account`,
-      );
-      return;
+    clearStateCookie();
+
+    switch (outcome.status) {
+      case 'AUTHENTICATED': {
+        const session = this.sessions.create(
+          outcome.candidate.id,
+          outcome.candidate.tokenVersion ?? 1,
+        );
+        response.cookie('ji_candidate_session', session.token, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: process.env.COOKIE_SECURE === 'true',
+          expires: session.expiresAt,
+          path: '/',
+        });
+
+        const destination = outcome.candidate.mustChangePassword
+          ? `${frontend}/candidate/change-password`
+          : `${frontend}/candidate`;
+        response.redirect(destination);
+        return;
+      }
+
+      case 'REGISTERED_PENDING_APPROVAL': {
+        response.redirect(
+          `${frontend}/candidate/login?success=${encodeURIComponent(
+            'Registration received! Your account is pending administrator approval. You will receive an email once approved.',
+          )}`,
+        );
+        return;
+      }
+
+      case 'PENDING_APPROVAL': {
+        response.redirect(
+          `${frontend}/candidate/login?info=${encodeURIComponent(
+            'Your account registration is currently pending administrator approval. You will receive an email notification when approved.',
+          )}`,
+        );
+        return;
+      }
+
+      case 'REGISTRATION_DISABLED': {
+        response.redirect(
+          `${frontend}/candidate/login?error=${encodeURIComponent(
+            'Candidate sign-up with Google is currently closed by the administrator.',
+          )}`,
+        );
+        return;
+      }
+
+      case 'REJECTED': {
+        response.redirect(
+          `${frontend}/candidate/login?error=${encodeURIComponent(
+            'Your candidate registration was rejected. Please contact an administrator.',
+          )}`,
+        );
+        return;
+      }
+
+      case 'INACTIVE': {
+        response.redirect(
+          `${frontend}/candidate/login?error=${encodeURIComponent(
+            'Your candidate account is deactivated. Please contact an administrator.',
+          )}`,
+        );
+        return;
+      }
+
+      case 'SUB_MISMATCH': {
+        response.redirect(
+          `${frontend}/candidate/login?error=${encodeURIComponent(
+            'This candidate email is linked to a different Google account.',
+          )}`,
+        );
+        return;
+      }
     }
-
-    const session = this.sessions.create(candidate.id, candidate.tokenVersion ?? 1);
-    response.cookie('ji_candidate_session', session.token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.COOKIE_SECURE === 'true',
-      expires: session.expiresAt,
-      path: '/',
-    });
-    response.cookie('ji_google_state', '', {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.COOKIE_SECURE === 'true',
-      maxAge: 0,
-      path: '/',
-    });
-
-    const destination = candidate.mustChangePassword
-      ? `${frontend}/candidate/change-password`
-      : `${frontend}/candidate`;
-    response.redirect(destination);
   }
 
   private parseCookie(cookieHeader: string | undefined, name: string): string | null {

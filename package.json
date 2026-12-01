@@ -11,6 +11,7 @@
     "crawl:linkedin": "tsx scripts/crawl-linkedin.ts",
     "typecheck": "tsc --noEmit",
     "crawl:daily": "tsx scripts/crawl-daily.ts",
+    "crawl-with-failed": "tsx scripts/crawl-daily.ts --with-failed",
     "crawl:dry": "tsx scripts/crawl-dry-run.ts",
     "candidate:add": "tsx scripts/add-candidate.ts",
     "match:preview": "tsx scripts/match-preview.ts",

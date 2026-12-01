@@ -12,7 +12,8 @@ export interface LinkedInEnrichResult {
   websiteUrl: string | null;
   careerUrl: string | null;
   success: boolean;
-  actionTaken: 'DISCOVERED_CAREER_URL' | 'DISCOVERED_WEBSITE_ONLY' | 'NO_WEBSITE_FOUND' | 'FETCH_FAILED';
+  actionTaken:
+    'DISCOVERED_CAREER_URL' | 'DISCOVERED_WEBSITE_ONLY' | 'NO_WEBSITE_FOUND' | 'FETCH_FAILED';
   durationMs: number;
   error?: string;
 }

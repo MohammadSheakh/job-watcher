@@ -63,4 +63,3 @@ export class CandidateJobsQueryDto {
   @Max(100)
   pageSize = 25;
 }
-

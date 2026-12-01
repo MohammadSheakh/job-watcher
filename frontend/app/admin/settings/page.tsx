@@ -78,12 +78,18 @@ export default function AdminSettingsPage() {
       <div className="border-b border-neutral-100 pb-2"></div>
 
       {success && (
-        <div className="p-3 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl" role="status">
+        <div
+          className="p-3 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl"
+          role="status"
+        >
           {success}
         </div>
       )}
       {error && (
-        <div className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl" role="alert">
+        <div
+          className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl"
+          role="alert"
+        >
           {error}
         </div>
       )}
@@ -107,7 +113,10 @@ export default function AdminSettingsPage() {
               </label>
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1.5" htmlFor="aiProvider">
+                <label
+                  className="block text-xs font-semibold text-neutral-700 mb-1.5"
+                  htmlFor="aiProvider"
+                >
                   AI provider
                 </label>
                 <input
@@ -129,7 +138,9 @@ export default function AdminSettingsPage() {
                   checked={settings.aiSkillExtractionEnabled}
                   onChange={(e) => updateField('aiSkillExtractionEnabled', e.target.checked)}
                 />
-                <span className="text-sm font-medium text-neutral-900">AI skill extraction enabled</span>
+                <span className="text-sm font-medium text-neutral-900">
+                  AI skill extraction enabled
+                </span>
               </label>
 
               <label className="flex items-center gap-3 cursor-pointer">
@@ -144,7 +155,10 @@ export default function AdminSettingsPage() {
               </label>
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1.5" htmlFor="quickSearchAiDailyLimit">
+                <label
+                  className="block text-xs font-semibold text-neutral-700 mb-1.5"
+                  htmlFor="quickSearchAiDailyLimit"
+                >
                   AI quick searches / candidate / day
                 </label>
                 <input
@@ -174,7 +188,10 @@ export default function AdminSettingsPage() {
               </label>
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1.5" htmlFor="aiDailyLimit">
+                <label
+                  className="block text-xs font-semibold text-neutral-700 mb-1.5"
+                  htmlFor="aiDailyLimit"
+                >
                   Daily AI call limit
                 </label>
                 <input
@@ -189,7 +206,10 @@ export default function AdminSettingsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1.5" htmlFor="defaultMatchThreshold">
+                <label
+                  className="block text-xs font-semibold text-neutral-700 mb-1.5"
+                  htmlFor="defaultMatchThreshold"
+                >
                   Default match threshold
                 </label>
                 <input
@@ -205,7 +225,10 @@ export default function AdminSettingsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1.5" htmlFor="quickSearchDailyLimit">
+                <label
+                  className="block text-xs font-semibold text-neutral-700 mb-1.5"
+                  htmlFor="quickSearchDailyLimit"
+                >
                   Quick searches / candidate / day
                 </label>
                 <input
@@ -221,7 +244,10 @@ export default function AdminSettingsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1.5" htmlFor="quickSearchCompanyLimit">
+                <label
+                  className="block text-xs font-semibold text-neutral-700 mb-1.5"
+                  htmlFor="quickSearchCompanyLimit"
+                >
                   Companies checked per quick search
                 </label>
                 <input

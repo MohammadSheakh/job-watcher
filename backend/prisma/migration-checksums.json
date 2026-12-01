@@ -1,5 +1,8 @@
 {
   "migrations/0_initial/migration.sql": "0c3fefd63646d6fff79ce1dba14880ce98f72e6ea7c6a7113b992b5b43d19ff3",
   "migrations/20260922231000_add_candidate_token_version/migration.sql": "1f4620b2f720b8a6ca0cdb2b06b14809df20f1875693dac7f4657e4ff1ab19b1",
-  "migrations/20260923153000_add_job_categories/migration.sql": "7c062809f61a71ff2e2901d6da73d05b3132e46ce9cc9754bc5f07ce1cef884f"
+  "migrations/20260923153000_add_job_categories/migration.sql": "7c062809f61a71ff2e2901d6da73d05b3132e46ce9cc9754bc5f07ce1cef884f",
+  "migrations/20261110230000_add_candidate_approval_workflow/migration.sql": "05456f323474668a6c20abdf37f4fdc7a50166c1a4b3e9c2e0e5d5ba052115fd",
+  "migrations/20261111150000_add_company_approval_workflow/migration.sql": "5b542a85696ad2ec501232849e7568ef496682fcf448ecedc8e8e142bc3364ec",
+  "migrations/20261111190000_add_company_crawl_failure_tracking/migration.sql": "12fa2b3d9c038e9f54214555befbd07ffefc30267d41407adb2b1193e9557fb3"
 }

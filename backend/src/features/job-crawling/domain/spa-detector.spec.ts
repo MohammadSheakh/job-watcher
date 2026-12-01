@@ -68,4 +68,3 @@ describe('SPA Shell Detection (spa-detector.ts)', () => {
     expect(isSpaShell(html)).toBe(false);
   });
 });
-

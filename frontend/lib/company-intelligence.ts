@@ -26,7 +26,17 @@ export interface Company {
   location: string | null;
   techStack: string | null;
   active: boolean;
+  approvalStatus?: 'APPROVED' | 'PENDING' | 'REJECTED';
+  suggestedByCandidateId?: string | null;
+  submissionNotes?: string | null;
+  approvedAt?: string | null;
+  rejectedAt?: string | null;
+  suggestedByCandidate?: { id: string; name: string; email: string } | null;
   recommendedAction: string | null;
+  crawlFailed?: boolean;
+  crawlFailureCount?: number;
+  lastCrawlError?: string | null;
+  lastCrawlFailedAt?: string | null;
   needsManualReview: boolean;
   reviewReasons?: string | null;
   lastCheckedAt: string | null;

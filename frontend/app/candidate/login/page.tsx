@@ -48,7 +48,9 @@ export default function CandidateLoginPage() {
             Job Intelligence · Candidate
           </span>
           <h1 className="text-2xl font-extrabold text-neutral-950 tracking-tight">Sign in</h1>
-          <p className="text-xs text-neutral-500 mt-1">Use the email your admin added to Job Intelligence.</p>
+          <p className="text-xs text-neutral-500 mt-1">
+            Use the email your admin added to Job Intelligence.
+          </p>
         </div>
 
         {googleEnabled && (
@@ -87,14 +89,20 @@ export default function CandidateLoginPage() {
         )}
 
         {error && (
-          <div className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl" role="alert">
+          <div
+            className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl"
+            role="alert"
+          >
             {error}
           </div>
         )}
 
         <form onSubmit={submit} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1.5" htmlFor="login-email">
+            <label
+              className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              htmlFor="login-email"
+            >
               Email
             </label>
             <input
@@ -109,7 +117,10 @@ export default function CandidateLoginPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1.5" htmlFor="login-password">
+            <label
+              className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              htmlFor="login-password"
+            >
               Password
             </label>
             <input

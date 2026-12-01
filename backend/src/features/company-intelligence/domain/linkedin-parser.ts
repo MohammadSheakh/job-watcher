@@ -93,9 +93,7 @@ export function extractWebsiteFromLinkedInHtml(html: string): string | null {
   if (!html || typeof html !== 'string') return null;
 
   // 1. Target data-test-id="about-us__website" block (highest accuracy)
-  const websiteBlockMatch = html.match(
-    /data-test-id=["']about-us__website["'][\s\S]*?<\/dd>/i,
-  );
+  const websiteBlockMatch = html.match(/data-test-id=["']about-us__website["'][\s\S]*?<\/dd>/i);
   if (websiteBlockMatch) {
     const block = websiteBlockMatch[0];
 

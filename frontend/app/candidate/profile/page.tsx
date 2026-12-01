@@ -154,13 +154,19 @@ export default function CandidateProfilePage() {
         </div>
 
         {error && (
-          <div className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl" role="alert">
+          <div
+            className="p-3 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl"
+            role="alert"
+          >
             {error}
           </div>
         )}
 
         {saved && (
-          <div className="p-3 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl" role="status">
+          <div
+            className="p-3 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl"
+            role="status"
+          >
             Profile saved.
           </div>
         )}
@@ -169,7 +175,10 @@ export default function CandidateProfilePage() {
           {/* Top Form Fields */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
             <div>
-              <label htmlFor="candidate-name" className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label
+                htmlFor="candidate-name"
+                className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              >
                 Name
               </label>
               <input
@@ -183,7 +192,10 @@ export default function CandidateProfilePage() {
             </div>
 
             <div>
-              <label htmlFor="candidate-email" className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label
+                htmlFor="candidate-email"
+                className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              >
                 Email
               </label>
               <input
@@ -198,7 +210,10 @@ export default function CandidateProfilePage() {
             </div>
 
             <div>
-              <label htmlFor="candidate-expertise" className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label
+                htmlFor="candidate-expertise"
+                className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              >
                 Expertise
               </label>
               <input
@@ -212,7 +227,10 @@ export default function CandidateProfilePage() {
             </div>
 
             <div>
-              <label htmlFor="candidate-skills" className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label
+                htmlFor="candidate-skills"
+                className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              >
                 Skills
               </label>
               <input
@@ -226,7 +244,10 @@ export default function CandidateProfilePage() {
             </div>
 
             <div>
-              <label htmlFor="candidate-experience-level" className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label
+                htmlFor="candidate-experience-level"
+                className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              >
                 Experience level
               </label>
               <select
@@ -245,7 +266,10 @@ export default function CandidateProfilePage() {
             </div>
 
             <div>
-              <label htmlFor="candidate-minimum-match-score" className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label
+                htmlFor="candidate-minimum-match-score"
+                className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              >
                 Minimum match score
               </label>
               <input
@@ -261,7 +285,10 @@ export default function CandidateProfilePage() {
             </div>
 
             <div>
-              <label htmlFor="candidate-preferred-locations" className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label
+                htmlFor="candidate-preferred-locations"
+                className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              >
                 Preferred locations
               </label>
               <input
@@ -275,7 +302,10 @@ export default function CandidateProfilePage() {
             </div>
 
             <div>
-              <label htmlFor="candidate-excluded-locations" className="block text-xs font-semibold text-neutral-700 mb-1.5">
+              <label
+                htmlFor="candidate-excluded-locations"
+                className="block text-xs font-semibold text-neutral-700 mb-1.5"
+              >
                 Excluded locations
               </label>
               <input
@@ -294,7 +324,10 @@ export default function CandidateProfilePage() {
             <h2 className="text-sm font-bold text-neutral-900">Preferred work modes</h2>
             <div className="flex items-center gap-6 pt-1">
               {['Remote', 'Hybrid', 'On-site'].map((mode) => (
-                <label key={mode} className="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-800">
+                <label
+                  key={mode}
+                  className="flex items-center gap-2 cursor-pointer text-xs font-medium text-neutral-800"
+                >
                   <input
                     name="workModes"
                     type="checkbox"
@@ -307,7 +340,8 @@ export default function CandidateProfilePage() {
               ))}
             </div>
             <p className="text-[11px] text-neutral-400">
-              If a job explicitly states a different work mode, it is rejected. Unknown work mode is not rejected.
+              If a job explicitly states a different work mode, it is rejected. Unknown work mode is
+              not rejected.
             </p>
           </div>
 
@@ -316,7 +350,8 @@ export default function CandidateProfilePage() {
             <div>
               <h2 className="text-base font-bold text-neutral-900 mb-2">Category preferences</h2>
               <div className="rounded-xl border border-neutral-100 bg-neutral-50/80 px-4 py-3 text-xs text-neutral-600">
-                Excluded sectors are hard filters. Excluded technologies/domains reject only jobs that explicitly match them. If a category is selected in both lists, exclusion wins.
+                Excluded sectors are hard filters. Excluded technologies/domains reject only jobs
+                that explicitly match them. If a category is selected in both lists, exclusion wins.
               </div>
             </div>
 
@@ -327,7 +362,10 @@ export default function CandidateProfilePage() {
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {techCategories.map((c) => (
-                  <label key={`pref-tech-${c.name}`} className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer">
+                  <label
+                    key={`pref-tech-${c.name}`}
+                    className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer"
+                  >
                     <input
                       name="preferredCategories"
                       type="checkbox"
@@ -348,7 +386,10 @@ export default function CandidateProfilePage() {
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {techCategories.map((c) => (
-                  <label key={`excl-tech-${c.name}`} className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer">
+                  <label
+                    key={`excl-tech-${c.name}`}
+                    className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer"
+                  >
                     <input
                       name="excludedCategories"
                       type="checkbox"
@@ -369,7 +410,10 @@ export default function CandidateProfilePage() {
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {domainCategories.map((c) => (
-                  <label key={`pref-dom-${c.name}`} className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer">
+                  <label
+                    key={`pref-dom-${c.name}`}
+                    className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer"
+                  >
                     <input
                       name="preferredCategories"
                       type="checkbox"
@@ -390,7 +434,10 @@ export default function CandidateProfilePage() {
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {domainCategories.map((c) => (
-                  <label key={`excl-dom-${c.name}`} className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer">
+                  <label
+                    key={`excl-dom-${c.name}`}
+                    className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer"
+                  >
                     <input
                       name="excludedCategories"
                       type="checkbox"
@@ -411,7 +458,10 @@ export default function CandidateProfilePage() {
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {sectorCategories.map((c) => (
-                  <label key={`pref-sec-${c.name}`} className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer">
+                  <label
+                    key={`pref-sec-${c.name}`}
+                    className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer"
+                  >
                     <input
                       name="preferredCategories"
                       type="checkbox"
@@ -432,7 +482,10 @@ export default function CandidateProfilePage() {
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {sectorCategories.map((c) => (
-                  <label key={`excl-sec-${c.name}`} className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer">
+                  <label
+                    key={`excl-sec-${c.name}`}
+                    className="flex items-center gap-2 text-xs text-neutral-800 cursor-pointer"
+                  >
                     <input
                       name="excludedCategories"
                       type="checkbox"
@@ -455,10 +508,7 @@ export default function CandidateProfilePage() {
             >
               {saving ? 'Saving…' : 'Save profile'}
             </button>
-            <Link
-              href="/candidate"
-              className="btn-pill-secondary px-6 py-2.5 text-sm"
-            >
+            <Link href="/candidate" className="btn-pill-secondary px-6 py-2.5 text-sm">
               Cancel
             </Link>
           </div>
